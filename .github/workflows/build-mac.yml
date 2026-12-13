@@ -1,0 +1,25 @@
+# Builds fpvDESK-mac.zip on a GitHub Mac. Run it from the Actions tab ("Run workflow"), or push a tag such as
+# v0.1.1 to also publish the zip as a release.
+name: Build Mac app
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: write
+jobs:
+  mac:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: ./build-mac.sh --no-open
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fpvDESK-mac
+          path: fpvDESK-mac.zip
+      - name: Release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: fpvDESK-mac.zip

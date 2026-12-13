@@ -1,0 +1,81 @@
+// SPDX-License-Identifier: GPL-2.0-only
+#include "settings.h"
+
+#include <algorithm>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+
+#include "json.hpp"
+
+namespace fpvdesk {
+using nlohmann::json;
+namespace fs = std::filesystem;
+
+std::string Settings::dir() {
+  const char *home = std::getenv("HOME");
+  const fs::path h = home ? home : ".";
+#ifdef __APPLE__
+  const fs::path d = h / "Library" / "Application Support" / "fpvDESK";
+#else
+  const fs::path d = h / ".config" / "fpvdesk";
+#endif
+  std::error_code ec;
+  fs::create_directories(d, ec);
+  return d.string();
+}
+
+template <class T> static void get(const json &j, const char *k, T &v) {
+  if (auto it = j.find(k); it != j.end()) try { v = it->get<T>(); } catch (...) {}
+}
+
+void Settings::load() {
+  std::ifstream f(dir() + "/settings.json");
+  if (!f) return;
+  json j;
+  try { f >> j; } catch (...) { return; }
+  get(j, "hdzero", hdzero);
+  std::string b;
+  get(j, "band", b);
+  if (b.size() == 1 && std::string("RFABEL").find(b[0]) != std::string::npos) band = b[0];
+  get(j, "channel_mhz", channel_mhz);
+  get(j, "wide", wide);
+  int fi = int(fit);
+  get(j, "fit", fi);
+  fit = Fit(std::clamp(fi, 0, 2));
+  get(j, "scale", scale);
+  scale = std::clamp(scale, 0.5f, 1.5f);
+  get(j, "stats", stats);
+  get(j, "comb", comb);
+  get(j, "smooth_lines", smooth_lines);
+  get(j, "low_latency", low_latency);
+  get(j, "osd", osd);
+  get(j, "rate40", rate40);
+  get(j, "diversity", diversity);
+  diversity = std::clamp(diversity, 0, 2);
+  get(j, "offset_tune", offset_tune);
+  get(j, "blind_spot_repair", blind_spot_repair);
+  get(j, "gain_auto", gain_auto);
+  get(j, "gain_db", gain_db);
+  gain_db = std::clamp(gain_db, 0.f, 45.f);
+  int m = int(marks);
+  get(j, "marks", m);
+  marks = SpecMarks(std::clamp(m, 0, 2));
+  get(j, "dji_model", dji_model);
+}
+
+void Settings::save() const {
+  json j = {{"hdzero", hdzero}, {"band", std::string(1, band)}, {"channel_mhz", channel_mhz}, {"wide", wide},
+            {"fit", int(fit)}, {"scale", scale}, {"stats", stats}, {"comb", comb}, {"smooth_lines", smooth_lines},
+            {"low_latency", low_latency}, {"osd", osd}, {"rate40", rate40}, {"diversity", diversity},
+            {"offset_tune", offset_tune}, {"blind_spot_repair", blind_spot_repair}, {"gain_auto", gain_auto},
+            {"gain_db", gain_db}, {"marks", int(marks)}, {"dji_model", dji_model}};
+  const std::string p = dir() + "/settings.json";
+  std::ofstream f(p + ".tmp");
+  f << j.dump(2);
+  f.close();
+  std::error_code ec;
+  fs::rename(p + ".tmp", p, ec);
+}
+
+}  // namespace fpvdesk

@@ -1,0 +1,1333 @@
+// fpvDESK: an FPV video receiver for the desktop (macOS first), analog and HDZero, over an RTL8812BU Wi-Fi adapter.
+// The radio, the decoders and the spectrum are fpvDROID's (github.com/Auburn/fpvDROID, GPL-2.0); this file is the
+// window around them: the picture, the Channel / Spectrum / Picture / Radio tabs, the keyboard, and the adapter's
+// life (found, switched to USB 3, opened, lost, found again).
+// SPDX-License-Identifier: GPL-2.0-only
+#define GL_SILENCE_DEPRECATION
+#include <GLFW/glfw3.h>
+#ifdef __APPLE__
+#include <mach-o/dyld.h>
+#endif
+
+#include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <cmath>
+#include <cstdarg>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <ctime>
+#include <filesystem>
+#include <mutex>
+#include <optional>
+#include <string>
+#include <thread>
+#include <vector>
+
+#include "adapter.h"
+#include "bmp.h"
+#include "imgui.h"
+#include "imgui_impl_glfw.h"
+#include "imgui_impl_opengl3.h"
+#include "json.hpp"
+#include "log.h"
+#include "radio.h"
+#include "settings.h"
+#include "video.h"
+
+#ifndef GL_CLAMP_TO_EDGE
+#define GL_CLAMP_TO_EDGE 0x812F
+#endif
+
+using nlohmann::json;
+using namespace fpvdesk;
+namespace fs = std::filesystem;
+
+namespace {
+
+// ---------------------------------------------------------------------------------------------------------------
+// Channels (fpvDROID Settings.kt Channels, Plans.kt)
+
+struct Channel {
+  char band;
+  int n;
+  int mhz;
+  std::string name() const { return std::string(1, band) + std::to_string(n); }
+};
+
+const char kBands[] = {'R', 'F', 'A', 'B', 'E', 'L'};
+const char *band_title(char b) {
+  switch (b) {
+    case 'R': return "Raceband";
+    case 'F': return "Fatshark";
+    case 'A': return "Boscam A";
+    case 'B': return "Boscam B";
+    case 'E': return "Boscam E";
+    default: return "Lowband";
+  }
+}
+const int *band_table(char b) {
+  static const int A[] = {5865, 5845, 5825, 5805, 5785, 5765, 5745, 5725};
+  static const int B[] = {5733, 5752, 5771, 5790, 5809, 5828, 5847, 5866};
+  static const int E[] = {5705, 5685, 5665, 5645, 5885, 5905, 5925, 5945};
+  static const int F[] = {5740, 5760, 5780, 5800, 5820, 5840, 5860, 5880};
+  static const int R[] = {5658, 5695, 5732, 5769, 5806, 5843, 5880, 5917};
+  static const int L[] = {5362, 5399, 5436, 5473, 5510, 5547, 5584, 5621};
+  switch (b) {
+    case 'A': return A;
+    case 'B': return B;
+    case 'E': return E;
+    case 'F': return F;
+    case 'L': return L;
+    default: return R;
+  }
+}
+std::vector<Channel> analog_channels(char b) {
+  std::vector<Channel> v;
+  for (int i = 0; i < 8; i++) v.push_back({b, i + 1, band_table(b)[i]});
+  return v;
+}
+// HDZero's own two bands, as its goggles name them: Raceband (R1-R8, E1, F1, F2, F4) and Lowband (L1-L8)
+std::vector<Channel> hdz_channels(char band) {
+  if (band == 'L') return analog_channels('L');
+  auto v = analog_channels('R');
+  v.push_back({'E', 1, 5705});
+  v.push_back({'F', 1, 5740});
+  v.push_back({'F', 2, 5760});
+  v.push_back({'F', 4, 5800});
+  return v;
+}
+// The channel at mhz within 4 MHz (prefer's band first on a tie: F8 and R7 share 5880)
+std::optional<Channel> channel_at(double mhz, char prefer) {
+  std::optional<Channel> best;
+  double bd = 4.0;
+  for (char b : kBands)
+    for (const auto &c : analog_channels(b)) {
+      const double d = std::fabs(c.mhz - mhz);
+      if (d < bd || (best && d == bd && c.band == prefer && best->band != prefer)) {
+        bd = d;
+        best = c;
+      }
+    }
+  return best;
+}
+std::string channel_name(double mhz, char prefer) {
+  if (auto c = channel_at(mhz, prefer)) return c->name();
+  return std::to_string(int(std::lround(mhz)));
+}
+
+struct Marker {
+  std::string name;
+  double mhz;
+};
+std::vector<Marker> dji_plan(int model) {
+  switch (model) {
+    case 1: return {{"CH1", 5768.5}, {"CH2", 5804.5}, {"CH3", 5839.5}, {"40M", 5794.5}};
+    case 2: return {{"CH1", 5768.5}, {"CH2", 5789.5}, {"CH3", 5814.5}, {"40/60M", 5794.5}};
+    default: {
+      std::vector<Marker> v;
+      const int f[] = {5660, 5695, 5735, 5770, 5805, 5878, 5914, 5839};
+      for (int i = 0; i < 8; i++) v.push_back({"CH" + std::to_string(i + 1), double(f[i])});
+      return v;
+    }
+  }
+}
+const char *kDjiModels[] = {"V1/V2 / Walksnail", "O3", "O4"};
+
+// ---------------------------------------------------------------------------------------------------------------
+// Log: a file in the settings folder, and stderr
+
+FILE *g_log = nullptr, *g_log2 = nullptr;  // the settings folder's, and ~/fpvDESK's when that folder is there
+std::mutex g_log_m;
+void log_sink(kp::LogLevel l, const char *line) {
+  std::lock_guard<std::mutex> lk(g_log_m);
+  if (!g_log) return;
+  const std::time_t t = std::time(nullptr);
+  char ts[16];
+  std::strftime(ts, sizeof ts, "%H:%M:%S", std::localtime(&t));
+  static const char tag[] = {'D', 'I', 'W', 'E'};
+  for (FILE *f : {g_log, g_log2}) {
+    if (!f) continue;
+    std::fprintf(f, "%s %c %s\n", ts, tag[int(l)], line);
+    std::fflush(f);
+  }
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// The picture: the radio's frames (on its decode thread) into a buffer the window uploads
+
+struct Picture {
+  std::mutex m;
+  std::vector<uint8_t> px;
+  int w = 0, h = 0;
+  uint64_t version = 0;      // bumped by every frame (or strip)
+  uint64_t finished = 0;     // whole pictures
+  double last_s = 0;         // when the last one came (steady clock, s)
+
+  void take(const kp::Frame &f) {
+    std::lock_guard<std::mutex> l(m);
+    if (f.width != w || f.height != h) {
+      w = f.width;
+      h = f.height;
+      px.assign(size_t(w) * h * 4, 0);
+    }
+    const size_t row = size_t(w) * 4;
+    const int y0 = std::clamp(f.y0, 0, h), y1 = std::clamp(f.y1, 0, h);
+    if (y1 > y0) std::memcpy(px.data() + row * y0, f.data + row * y0, row * (y1 - y0));
+    version++;
+    if (f.finished()) finished++;
+    last_s = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+  }
+  void clear() {
+    std::lock_guard<std::mutex> l(m);
+    w = h = 0;
+    px.clear();
+    version++;
+    last_s = 0;
+  }
+};
+Picture g_pic;
+double now_s() {
+  return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// The adapter's life, on a thread of its own: find it, switch it to USB 3, open the radio (~5 s), notice it gone
+
+enum class Link { Searching, Switching, Opening, Open, Failed };
+
+struct App;
+void apply_all(App &a, bool rewatch);
+void watch_current(App &a, bool fresh);
+
+struct App {
+  Settings s;
+  std::unique_ptr<kp::Radio> radio;
+  std::atomic<Link> link{Link::Searching};
+  std::mutex msg_m;
+  std::string link_msg;     // what the link thread says (under msg_m)
+  std::string adapter_name;
+  std::atomic<bool> quit{false};
+  std::atomic<bool> just_opened{false};  // the UI thread applies the settings and starts the watch
+  std::thread link_thread;
+
+  // UI state
+  enum Tab { TabChannel, TabSpectrum, TabPicture, TabRadio } tab = TabChannel, shown_tab = TabChannel;
+  int force_tab = -1;  // a tab the program picks (a click on the spectrum, S): selected in the tab bar once
+  void go(Tab t) {
+    tab = t;
+    force_tab = t;
+  }
+  bool panel = true;
+  bool scanning = false;
+  bool fullscreen = false;
+  int win_x = 100, win_y = 100, win_w = 1280, win_h = 800;
+  json status = json::object();
+  json spectrum = json::object();
+  double status_t = 0, spectrum_t = 0;
+  std::vector<uint32_t> font_px;
+  int font_w = 0, font_h = 0;
+
+  void say(const std::string &m) {
+    std::lock_guard<std::mutex> l(msg_m);
+    link_msg = m;
+  }
+  std::string said() {
+    std::lock_guard<std::mutex> l(msg_m);
+    return link_msg;
+  }
+  bool open() const { return link == Link::Open; }
+};
+
+void link_loop(App &a) {
+  int switch_tries = 0;
+  double retry_at = 0;
+  while (!a.quit) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(300));
+    if (a.link == Link::Open) {
+      if (a.radio->dead()) {
+        KP_LOGW("radio: stopped (adapter lost or stream failed); reopening");
+        a.radio->close();
+        g_pic.clear();
+        a.say("The adapter stopped. Looking for it again...");
+        a.link = Link::Searching;
+        switch_tries = 0;
+      }
+      continue;
+    }
+    if (now_s() < retry_at) continue;
+#ifndef FPVDESK_SIMULATED
+    const Adapter ad = find_adapter();
+    if (!ad.present) {
+      a.link = Link::Searching;
+      a.say("");
+      switch_tries = 0;
+      continue;
+    }
+    if (a.adapter_name != ad.name() || a.link == Link::Searching)
+      KP_LOGI("adapter: %s on bus %d port %s, %s", ad.name().c_str(), ad.bus, ad.port.c_str(),
+              ad.usb3 ? "USB 3" : "USB 2");
+    a.adapter_name = ad.name();
+    if (!ad.usb3 && ad.rtl_pid == 0xb812 && switch_tries < 2) {
+      a.link = Link::Switching;
+      a.say("Switching " + ad.name() + " to USB 3...");
+      bool req = false;
+      KP_LOGI("usb3 switch: asking (try %d)", switch_tries + 1);
+      // the second try forces it: a chip can power up looking as if it had tried already (seen on a Mac)
+      const std::string r = switch_to_usb3(ad, switch_tries == 1, &req);
+      KP_LOGI("usb3 switch: %s", r.c_str());
+      switch_tries++;
+      if (req) {
+        std::this_thread::sleep_for(std::chrono::seconds(3));  // it re-enumerates
+        continue;
+      }
+    }
+#else
+    a.adapter_name = "Simulated adapter";
+#endif
+    a.link = Link::Opening;
+    a.say("Starting the radio...");
+    try {
+      a.radio->open(-1);
+      a.link = Link::Open;
+      a.say("");
+      a.just_opened = true;
+    } catch (const std::exception &e) {
+      KP_LOGE("open failed: %s", e.what());
+      a.link = Link::Failed;
+      a.say(std::string("Could not start the adapter: ") + (e.what()[0] ? e.what() : "unknown error"));
+      retry_at = now_s() + 4;
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Radio commands (UI thread)
+
+double pilot_mhz_near(App &a, double mhz, bool hdz) {
+  // where the last scan measured this channel's transmitter, if it found one (analog only: HDZero sits on its grid)
+  if (hdz || !a.status.contains("pilots")) return mhz;
+  for (const auto &p : a.status["pilots"])
+    if (p.value("kind", "") == "analog" && std::fabs(p.value("mhz", 0.0) - mhz) < 4) return p.value("mhz", mhz);
+  return mhz;
+}
+
+void watch_current(App &a, bool fresh) {
+  if (!a.open() || a.s.channel_mhz <= 0) return;
+  const double mhz = pilot_mhz_near(a, a.s.channel_mhz, a.s.hdzero);
+  a.radio->watch(mhz * 1e6, a.s.hdzero ? kp::Kind::Hdz : kp::Kind::Analog);
+  a.scanning = false;
+  if (fresh) g_pic.clear();
+}
+
+void pick_channel(App &a, int mhz, bool hdz) {
+  a.s.channel_mhz = mhz;
+  a.s.hdzero = hdz;
+  a.s.save();
+  watch_current(a, true);
+}
+
+void start_scan(App &a) {
+  if (!a.open()) return;
+  a.radio->scan(a.s.channel_mhz > 0 ? a.s.channel_mhz * 1e6 : 0, a.s.hdzero ? kp::Kind::Hdz : kp::Kind::Analog);
+  a.scanning = true;
+  g_pic.clear();
+}
+
+std::pair<double, double> sweep_span(const App &a) {
+  return a.s.band == 'L' ? std::make_pair(5340.0, 5640.0) : std::make_pair(5635.0, 5955.0);
+}
+
+void start_sweep(App &a) {
+  if (!a.open()) return;
+  const auto [lo, hi] = sweep_span(a);
+  a.radio->sweep(lo * 1e6, hi * 1e6);
+  a.scanning = false;
+}
+
+void apply_picture(App &a) {
+  kp::PictureOpts p;
+  p.comb = a.s.comb;
+  p.smooth_lines = a.s.smooth_lines;
+  p.strips = a.s.low_latency;
+  a.radio->set_picture(p);
+  a.radio->set_osd_shown(a.s.osd);
+}
+
+// rewatch: start the watch again if a setting needs a retune to take effect
+void apply_all(App &a, bool rewatch) {
+  if (!a.radio) return;
+  apply_picture(a);
+  a.radio->set_diversity(a.s.diversity == 1 ? kp::Diversity::Combine
+                         : a.s.diversity == 2 ? kp::Diversity::Best
+                                              : kp::Diversity::Off);
+  a.radio->set_blind_spot_repair(a.s.blind_spot_repair);
+  bool changed = a.radio->set_watch_rate(a.s.rate40 ? 1 : 2);
+  changed |= a.radio->set_gain(a.s.gain_auto ? -1.0 : double(a.s.gain_db));
+  changed |= a.radio->set_offset_tuning(a.s.offset_tune);
+  if (rewatch && changed && a.open() && a.status.value("mode", "") == "watch") watch_current(a, false);
+}
+
+// After a scan the radio watches what it found: take that as the chosen channel
+void follow_radio(App &a) {
+  const std::string mode = a.status.value("mode", "");
+  if (a.scanning && mode == "watch") {
+    a.scanning = false;
+    const double mhz = a.status.value("watch_hz", 0.0) / 1e6;
+    const bool hdz = a.status.value("kind", "") == "hdzero";
+    if (mhz > 0) {
+      auto c = channel_at(mhz, a.s.band);
+      a.s.channel_mhz = c ? c->mhz : int(std::lround(mhz));
+      a.s.hdzero = hdz;
+      if (c) {
+        if (hdz) {
+          if ((a.s.band == 'L') != (c->band == 'L')) a.s.band = c->band == 'L' ? 'L' : 'R';
+        } else if (c->band != a.s.band) {
+          // stay on the band if the channel is in it (F8 / R7), else move to the channel's
+          bool in = false;
+          for (const auto &x : analog_channels(a.s.band)) in |= x.mhz == c->mhz;
+          if (!in) a.s.band = c->band;
+        }
+      }
+      a.s.save();
+    }
+  } else if (a.scanning && mode != "scan" && mode != "watch") {
+    a.scanning = false;
+  }
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Drawing helpers
+
+const ImU32 kLive = IM_COL32(64, 200, 110, 255), kBusy = IM_COL32(240, 180, 40, 255),
+            kWarn = IM_COL32(245, 130, 40, 255), kErr = IM_COL32(235, 70, 60, 255),
+            kIdle = IM_COL32(150, 150, 160, 255);
+const ImVec4 kAccent = ImVec4(0.96f, 0.45f, 0.10f, 1.f);  // the selected segment / channel
+
+// A row of buttons of which one is chosen; returns the index clicked, or -1
+int segmented(const char *id, const std::vector<std::string> &items, int chosen, float width = -1) {
+  ImGui::PushID(id);
+  const float w = width > 0 ? width : ImGui::GetContentRegionAvail().x;
+  const float sp = ImGui::GetStyle().ItemSpacing.x * 0.5f;
+  const float bw = (w - sp * (items.size() - 1)) / items.size();
+  int clicked = -1;
+  ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(sp, ImGui::GetStyle().ItemSpacing.y));
+  for (size_t i = 0; i < items.size(); i++) {
+    if (i) ImGui::SameLine();
+    const bool on = int(i) == chosen;
+    if (on) {
+      ImGui::PushStyleColor(ImGuiCol_Button, kAccent);
+      ImGui::PushStyleColor(ImGuiCol_ButtonHovered, kAccent);
+      ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0, 0, 0, 1));
+    }
+    if (ImGui::Button(items[i].c_str(), ImVec2(bw, 0))) clicked = int(i);
+    if (on) ImGui::PopStyleColor(3);
+  }
+  ImGui::PopStyleVar();
+  ImGui::PopID();
+  return clicked;
+}
+
+void section(const char *title) {
+  ImGui::Dummy(ImVec2(0, 4));
+  ImGui::TextDisabled("%s", title);
+  ImGui::Separator();
+}
+
+bool any_pilot_at(const App &a, int mhz, bool hdz) {
+  if (!a.status.contains("pilots")) return false;
+  for (const auto &p : a.status["pilots"])
+    if ((p.value("kind", "") == "hdzero") == hdz && std::fabs(p.value("mhz", 0.0) - mhz) < 4) return true;
+  return false;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// The status line: what is going on, in one line, with its colour
+
+std::pair<std::string, ImU32> status_line(App &a) {
+  const std::string said = a.said();
+  switch (a.link.load()) {
+    case Link::Searching:
+      return {said.empty() ? "Plug in the Wi-Fi adapter (RTL8812BU) - a USB 3 port" : said, kIdle};
+    case Link::Switching:
+    case Link::Opening: return {said, kBusy};
+    case Link::Failed: return {said, kErr};
+    case Link::Open: break;
+  }
+  const json &st = a.status;
+  if (!st.value("usb3", true))
+    return {"The adapter is on USB 2: video needs USB 3 (try another port, cable or hub)", kWarn};
+  const std::string mode = st.value("mode", "");
+  char b[200];
+  if (mode == "scan") {
+    std::snprintf(b, sizeof b, "Scanning... step %d of %d", st.value("scan_step", 0), st.value("scan_steps", 0));
+    return {b, kBusy};
+  }
+  if (mode == "sweep") {
+    const auto [lo, hi] = sweep_span(a);
+    std::snprintf(b, sizeof b, "Spectrum: sweeping %.0f-%.0f MHz", lo, hi);
+    return {b, kBusy};
+  }
+  if (mode == "watch") {
+    const double mhz = st.value("watch_hz", 0.0) / 1e6;
+    const bool hdz = st.value("kind", "") == "hdzero";
+    const std::string name = (hdz ? "HDZero " : "") + channel_name(mhz, a.s.band);
+    const bool locked = st.contains("video") && st["video"].value("locked", false);
+    std::snprintf(b, sizeof b, "%s %s (%.0f MHz)", locked ? "Watching" : "No picture on", name.c_str(), mhz);
+    return {b, locked ? kLive : kWarn};
+  }
+  return {"Ready: pick a channel or press Scan", kIdle};
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Tabs
+
+void tab_channel(App &a) {
+  section("System");
+  int sys = segmented("sys", {"Analog", "HDZero"}, a.s.hdzero ? 1 : 0);
+  if (sys >= 0 && (sys == 1) != a.s.hdzero) {
+    a.s.hdzero = sys == 1;
+    // the same frequency, if it is one of the other system's channels
+    bool keep = false;
+    for (const auto &c : a.s.hdzero ? hdz_channels(a.s.band) : analog_channels(a.s.band))
+      keep |= c.mhz == a.s.channel_mhz;
+    if (!keep) a.s.channel_mhz = 0;
+    a.s.save();
+    if (a.s.channel_mhz) watch_current(a, true);
+  }
+
+  section("Band");
+  if (a.s.hdzero) {
+    const int b = segmented("hband", {"Raceband", "Lowband"}, a.s.band == 'L' ? 1 : 0);
+    if (b >= 0) {
+      a.s.band = b == 1 ? 'L' : 'R';
+      a.s.save();
+    }
+  } else {
+    std::vector<std::string> names;
+    int cur = 0;
+    for (int i = 0; i < 6; i++) {
+      names.push_back(std::string(1, kBands[i]));
+      if (kBands[i] == a.s.band) cur = i;
+    }
+    const int b = segmented("aband", names, cur);
+    if (b >= 0) {
+      a.s.band = kBands[b];
+      a.s.save();
+    }
+    ImGui::TextDisabled("%s", band_title(a.s.band));
+  }
+
+  section("Channel");
+  const auto chans = a.s.hdzero ? hdz_channels(a.s.band) : analog_channels(a.s.band);
+  const float w = ImGui::GetContentRegionAvail().x, sp = ImGui::GetStyle().ItemSpacing.x * 0.5f;
+  const float bw = (w - sp * 3) / 4, bh = ImGui::GetFontSize() * 2.6f;
+  ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(sp, sp));
+  for (size_t i = 0; i < chans.size(); i++) {
+    const auto &c = chans[i];
+    if (i % 4) ImGui::SameLine();
+    const bool on = c.mhz == a.s.channel_mhz;
+    if (on) {
+      ImGui::PushStyleColor(ImGuiCol_Button, kAccent);
+      ImGui::PushStyleColor(ImGuiCol_ButtonHovered, kAccent);
+      ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0, 0, 0, 1));
+    }
+    char label[48];
+    std::snprintf(label, sizeof label, "%s\n%d##ch%zu", c.name().c_str(), c.mhz, i);
+    const ImVec2 p = ImGui::GetCursorScreenPos();
+    if (ImGui::Button(label, ImVec2(bw, bh))) pick_channel(a, c.mhz, a.s.hdzero);
+    if (on) ImGui::PopStyleColor(3);
+    if (any_pilot_at(a, c.mhz, a.s.hdzero))  // the last scan found a transmitter here
+      ImGui::GetWindowDrawList()->AddCircleFilled(ImVec2(p.x + bw - 8, p.y + 8), 4, kLive);
+  }
+  ImGui::PopStyleVar();
+
+  ImGui::Dummy(ImVec2(0, 6));
+  ImGui::BeginDisabled(!a.open() || a.status.value("mode", "") == "scan");
+  if (ImGui::Button(a.status.value("mode", "") == "scan" ? "Scanning..." : "Scan for video  (S)",
+                    ImVec2(-1, ImGui::GetFontSize() * 2.2f)))
+    start_scan(a);
+  ImGui::EndDisabled();
+  ImGui::TextDisabled("Scan looks on every analog channel, then HDZero's.");
+
+  if (a.status.contains("pilots") && !a.status["pilots"].empty()) {
+    section("Found by the last scan (click to watch)");
+    if (ImGui::BeginTable("pilots", 4, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp)) {
+      ImGui::TableSetupColumn("Channel");
+      ImGui::TableSetupColumn("MHz");
+      ImGui::TableSetupColumn("System");
+      ImGui::TableSetupColumn("SNR");
+      ImGui::TableHeadersRow();
+      int i = 0;
+      for (const auto &p : a.status["pilots"]) {
+        const double mhz = p.value("mhz", 0.0);
+        const bool hdz = p.value("kind", "") == "hdzero";
+        std::string name = p.value("name", "");
+        if (name.empty()) name = channel_name(mhz, a.s.band);
+        ImGui::TableNextRow();
+        ImGui::TableNextColumn();
+        char sel[64];
+        std::snprintf(sel, sizeof sel, "%s##p%d", name.c_str(), i++);
+        if (ImGui::Selectable(sel, false, ImGuiSelectableFlags_SpanAllColumns)) {
+          auto c = channel_at(mhz, a.s.band);
+          if (c) a.s.band = hdz ? (c->band == 'L' ? 'L' : 'R') : c->band;
+          pick_channel(a, c ? c->mhz : int(std::lround(mhz)), hdz);
+        }
+        ImGui::TableNextColumn();
+        ImGui::Text("%.0f", mhz);
+        ImGui::TableNextColumn();
+        ImGui::TextUnformatted(hdz ? "HDZero" : p.value("std", "Analog").c_str());
+        ImGui::TableNextColumn();
+        ImGui::Text("%.0f dB", p.value("snr", 0.0));
+      }
+      ImGui::EndTable();
+    }
+  }
+}
+
+void tab_spectrum(App &a) {
+  section("Channels marked");
+  const int m = segmented("marks", {"Analog", "DJI", "HDZero"}, int(a.s.marks));
+  if (m >= 0) {
+    a.s.marks = SpecMarks(m);
+    a.s.save();
+  }
+  if (a.s.marks == SpecMarks::Dji) {
+    ImGui::SetNextItemWidth(-1);
+    ImGui::Combo("##dji", &a.s.dji_model, kDjiModels, 3);
+  } else {
+    const char before = a.s.band;
+    if (a.s.marks == SpecMarks::Hdz) {
+      const int b = segmented("shband", {"Raceband", "Lowband"}, a.s.band == 'L' ? 1 : 0);
+      if (b >= 0) a.s.band = b ? 'L' : 'R';
+    } else {
+      std::vector<std::string> names;
+      int cur = 0;
+      for (int i = 0; i < 6; i++) {
+        names.push_back(std::string(1, kBands[i]));
+        if (kBands[i] == a.s.band) cur = i;
+      }
+      const int b = segmented("saband", names, cur);
+      if (b >= 0) a.s.band = kBands[b];
+    }
+    if ((before == 'L') != (a.s.band == 'L')) start_sweep(a);  // another span
+    if (before != a.s.band) a.s.save();
+  }
+  ImGui::Dummy(ImVec2(0, 4));
+  ImGui::TextWrapped("The spectrum shows in the big view. Click an analog or HDZero signal there to watch it.");
+
+  const json &sp = a.spectrum;
+  if (sp.contains("signals") && !sp["signals"].empty()) {
+    section("Recognised on the air");
+    for (const auto &s : sp["signals"]) {
+      const bool act = s.value("active", true);
+      ImGui::BulletText("%s  %.0f-%.0f MHz%s", s.value("label", "?").c_str(), s.value("lo_mhz", 0.0),
+                        s.value("hi_mhz", 0.0), act ? "" : "  (idle)");
+    }
+  }
+}
+
+void tab_picture(App &a) {
+  bool changed = false;
+  section("Shape");
+  const int sh = segmented("aspect", {"4:3", "16:9"}, a.s.wide ? 1 : 0);
+  if (sh >= 0) {
+    a.s.wide = sh == 1;
+    changed = true;
+  }
+  ImGui::TextDisabled("An analog camera's shape. HDZero's comes from its VTX.");
+  section("Scaling");
+  const int f = segmented("fit", {"Fit", "Stretch", "Crop"}, int(a.s.fit));
+  if (f >= 0) {
+    a.s.fit = Fit(f);
+    changed = true;
+  }
+  ImGui::SetNextItemWidth(-1);
+  float pct = a.s.scale * 100;
+  if (ImGui::SliderFloat("##size", &pct, 50, 150, "Size %.0f %%")) {
+    a.s.scale = pct / 100;
+    changed = true;
+  }
+  section("Analog picture");
+  bool pic = false;
+  pic |= ImGui::Checkbox("Comb filter (sharper, no colour fringes)", &a.s.comb);
+  pic |= ImGui::Checkbox("Smooth lines (no stair-steps or shimmer)", &a.s.smooth_lines);
+  pic |= ImGui::Checkbox("Low latency (draw each field as it decodes)", &a.s.low_latency);
+  section("HDZero");
+  pic |= ImGui::Checkbox("Show the flight controller's OSD", &a.s.osd);
+  section("Overlay");
+  changed |= ImGui::Checkbox("Status pill over the picture  (I)", &a.s.stats);
+  if (pic && a.radio) apply_picture(a);
+  if (changed || pic) a.s.save();
+}
+
+void tab_radio(App &a) {
+  bool changed = false;
+  section("Gain");
+  changed |= ImGui::Checkbox("Automatic", &a.s.gain_auto);
+  ImGui::BeginDisabled(a.s.gain_auto);
+  ImGui::SetNextItemWidth(-1);
+  if (ImGui::SliderFloat("##gain", &a.s.gain_db, 0, 45, "%.0f dB")) changed = true;
+  ImGui::EndDisabled();
+  if (a.status.contains("gain_db")) ImGui::TextDisabled("Now: %.0f dB", a.status.value("gain_db", 0.0));
+
+  section("Antennas (both of the adapter's)");
+  const int d = segmented("div", {"One (A)", "Best of two", "Combine"},
+                          a.s.diversity == 0 ? 0 : a.s.diversity == 2 ? 1 : 2);
+  if (d >= 0) {
+    a.s.diversity = d == 0 ? 0 : d == 1 ? 2 : 1;
+    changed = true;
+  }
+
+  section("Analog tuning");
+  changed |= ImGui::Checkbox("Off-centre tuning (no stripes from the chip's DC point)", &a.s.offset_tune);
+  changed |= ImGui::Checkbox("Blind spot repair", &a.s.blind_spot_repair);
+  const int r = segmented("rate", {"40 MS/s", "20 MS/s"}, a.s.rate40 ? 0 : 1);
+  if (r >= 0) {
+    a.s.rate40 = r == 0;
+    changed = true;
+  }
+  if (changed) {
+    a.s.save();
+    if (a.open()) apply_all(a, true);
+  }
+
+  section("Adapter");
+  const json &st = a.status;
+  ImGui::Text("%s", a.adapter_name.empty() ? "None" : a.adapter_name.c_str());
+  if (a.open()) {
+    ImGui::Text("Chip: %s   USB %s", st.value("chip", "?").c_str(), st.value("usb3", false) ? "3" : "2 (too slow)");
+    ImGui::Text("Load: radio %.0f %%  decoder %.0f %%", st.value("dsp_load", 0.0) * 100,
+                st.value("decode_load", 0.0) * 100);
+    ImGui::Text("Dropped: %lld   restarts: %lld", (long long)st.value("dropped", 0LL),
+                (long long)st.value("restarts", 0LL));
+    if (st.value("fallback", false)) ImGui::TextColored(ImVec4(1, .6f, .2f, 1), "Fell back to 20 MS/s");
+  }
+  ImGui::Dummy(ImVec2(0, 4));
+  if (ImGui::Button("Open the log folder")) {
+#ifdef __APPLE__
+    if (std::system(("open \"" + Settings::dir() + "\"").c_str()) != 0) KP_LOGW("could not open the log folder");
+#else
+    if (std::system(("xdg-open \"" + Settings::dir() + "\" &").c_str()) != 0) KP_LOGW("could not open the log folder");
+#endif
+  }
+  ImGui::Dummy(ImVec2(0, 8));
+  ImGui::TextDisabled("fpvDESK 0.1 - the receiver is fpvDROID's");
+  ImGui::TextDisabled("(github.com/Auburn/fpvDROID, GPL-2.0)");
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// The big view: the picture, or the spectrum
+
+struct Rect {
+  ImVec2 a, b;
+};
+
+void draw_picture(App &a, GLuint tex, int tw, int th, Rect area) {
+  ImDrawList *dl = ImGui::GetBackgroundDrawList();
+  dl->AddRectFilled(area.a, area.b, IM_COL32(0, 0, 0, 255));
+  const float aw = area.b.x - area.a.x, ah = area.b.y - area.a.y;
+  const bool have = tw > 0 && th > 0 && now_s() - g_pic.last_s < 1.0;
+  if (have) {
+    float aspect = a.s.wide ? 16.f / 9 : 4.f / 3;
+    if (a.status.value("kind", "") == "hdzero" && a.status.contains("video"))
+      aspect = a.status["video"].value("aspect", "4:3") == "16:9" ? 16.f / 9 : 4.f / 3;
+    float w, h;
+    if (a.s.fit == Fit::Stretch) {
+      w = aw;
+      h = ah;
+    } else if ((aw / ah > aspect) == (a.s.fit == Fit::Fit)) {
+      h = ah;
+      w = h * aspect;
+    } else {
+      w = aw;
+      h = w / aspect;
+    }
+    w *= a.s.scale;
+    h *= a.s.scale;
+    const ImVec2 c((area.a.x + area.b.x) / 2, (area.a.y + area.b.y) / 2);
+    dl->PushClipRect(area.a, area.b, true);
+    dl->AddImage((ImTextureID)(intptr_t)tex, ImVec2(c.x - w / 2, c.y - h / 2), ImVec2(c.x + w / 2, c.y + h / 2));
+    dl->PopClipRect();
+  } else {
+    const char *msg = a.link == Link::Open ? (a.status.value("mode", "") == "scan" ? "Scanning..." : "No signal")
+                                           : "No adapter";
+    if (a.link == Link::Opening || a.link == Link::Switching) msg = "Starting...";
+    ImGui::PushFont(nullptr);
+    const float big = ImGui::GetFontSize() * 2.2f;
+    const ImVec2 ts = ImGui::GetFont()->CalcTextSizeA(big, FLT_MAX, 0, msg);
+    dl->AddText(ImGui::GetFont(), big,
+                ImVec2((area.a.x + area.b.x - ts.x) / 2, (area.a.y + area.b.y - ts.y) / 2),
+                IM_COL32(120, 120, 130, 255), msg);
+    ImGui::PopFont();
+  }
+
+  // the status pill: channel, frequency, SNR, frame rate
+  if (a.s.stats && a.open() && a.status.value("mode", "") == "watch") {
+    const json &st = a.status;
+    const double mhz = st.value("watch_hz", 0.0) / 1e6;
+    const bool hdz = st.value("kind", "") == "hdzero";
+    const json v = st.contains("video") ? st["video"] : json::object();
+    const bool locked = v.value("locked", false);
+    char line[200];
+    std::string fmt = hdz ? st.contains("hdz") ? st["hdz"].value("mode", "") : "" : v.value("std", "");
+    std::snprintf(line, sizeof line, "%s%s  %.0f MHz   SNR %.0f dB   %.0f fps   %s", hdz ? "HDZero " : "",
+                  channel_name(mhz, a.s.band).c_str(), mhz, st.value("snr_db", 0.0), v.value("fps", 0.0),
+                  locked ? fmt.c_str() : "no lock");
+    const ImVec2 ts = ImGui::CalcTextSize(line);
+    const ImVec2 p(area.a.x + 14, area.a.y + 14);
+    dl->AddRectFilled(p, ImVec2(p.x + ts.x + 34, p.y + ts.y + 12), IM_COL32(0, 0, 0, 170), 100);
+    dl->AddCircleFilled(ImVec2(p.x + 13, p.y + 6 + ts.y / 2), 5, locked ? kLive : kWarn);
+    dl->AddText(ImVec2(p.x + 24, p.y + 6), IM_COL32(235, 235, 235, 255), line);
+  }
+}
+
+void draw_spectrum(App &a, Rect area) {
+  ImDrawList *dl = ImGui::GetBackgroundDrawList();
+  dl->AddRectFilled(area.a, area.b, IM_COL32(14, 15, 20, 255));
+  const json &sp = a.spectrum;
+  const auto [lo, hi] = sweep_span(a);
+  const float pad = 40;
+  const Rect g{ImVec2(area.a.x + pad + 10, area.a.y + pad + 20), ImVec2(area.b.x - pad, area.b.y - pad - 46)};
+  const float gw = g.b.x - g.a.x, gh = g.b.y - g.a.y;
+  if (gw < 50 || gh < 50) return;
+  auto X = [&](double mhz) { return float(g.a.x + (mhz - lo) / (hi - lo) * gw); };
+
+  std::vector<float> db;
+  double first = lo, bin = 0.5;
+  if (sp.contains("db") && sp["db"].is_array()) {
+    first = sp.value("first_mhz", lo);
+    bin = sp.value("bin_mhz", 0.5);
+    for (const auto &v : sp["db"]) db.push_back(v.is_number() ? v.get<float>() : NAN);
+  }
+  float top = 30;
+  for (float v : db)
+    if (!std::isnan(v)) top = std::max(top, v + 5);
+  top = std::ceil(top / 10) * 10;
+  auto Y = [&](double d) { return float(g.b.y - std::clamp(d, 0.0, double(top)) / top * gh); };
+
+  // grid
+  for (int d = 0; d <= top; d += 10) {
+    dl->AddLine(ImVec2(g.a.x, Y(d)), ImVec2(g.b.x, Y(d)), IM_COL32(255, 255, 255, 18));
+    char t[16];
+    std::snprintf(t, sizeof t, "%d", d);
+    dl->AddText(ImVec2(g.a.x - 28, Y(d) - 7), IM_COL32(140, 140, 150, 255), t);
+  }
+  dl->AddText(ImVec2(g.a.x - 40, g.a.y - 26), IM_COL32(140, 140, 150, 255), "dB over noise");
+  for (int f = int(std::ceil(lo / 50) * 50); f <= hi; f += 50) {
+    dl->AddLine(ImVec2(X(f), g.a.y), ImVec2(X(f), g.b.y), IM_COL32(255, 255, 255, 14));
+    char t[16];
+    std::snprintf(t, sizeof t, "%d", f);
+    dl->AddText(ImVec2(X(f) - 14, g.b.y + 30), IM_COL32(140, 140, 150, 255), t);
+  }
+
+  // what the sweeps recognised: shaded spans
+  if (sp.contains("signals"))
+    for (const auto &s : sp["signals"]) {
+      const std::string kind = s.value("kind", "");
+      const ImU32 col = kind == "wifi" ? IM_COL32(90, 140, 255, 40)
+                        : kind == "dji" ? IM_COL32(200, 90, 255, 45)
+                        : kind.rfind("hdzero", 0) == 0 ? IM_COL32(60, 220, 200, 45)
+                                                        : IM_COL32(255, 255, 255, 30);
+      const float x0 = std::max(g.a.x, X(s.value("lo_mhz", 0.0))), x1 = std::min(g.b.x, X(s.value("hi_mhz", 0.0)));
+      if (x1 <= x0) continue;
+      dl->AddRectFilled(ImVec2(x0, g.a.y), ImVec2(x1, g.b.y), col);
+      dl->AddText(ImVec2(x0 + 3, g.a.y + 3), IM_COL32(220, 220, 230, 200), s.value("label", "").c_str());
+    }
+
+  // the sweep's step under way
+  const double at = sp.value("at_mhz", 0.0), atw = sp.value("at_width_mhz", 0.0);
+  if (at > 0)
+    dl->AddRectFilled(ImVec2(std::max(g.a.x, X(at - atw / 2)), g.b.y - 4),
+                      ImVec2(std::min(g.b.x, X(at + atw / 2)), g.b.y), IM_COL32(245, 115, 25, 200));
+
+  // the trace
+  std::vector<ImVec2> pts;
+  auto flush = [&] {
+    if (pts.size() >= 2) {
+      for (size_t i = 1; i < pts.size(); i++) {
+        ImVec2 q[4] = {pts[i - 1], pts[i], ImVec2(pts[i].x, g.b.y), ImVec2(pts[i - 1].x, g.b.y)};
+        dl->AddConvexPolyFilled(q, 4, IM_COL32(245, 115, 25, 50));
+      }
+      dl->AddPolyline(pts.data(), int(pts.size()), IM_COL32(250, 140, 50, 255), 0, 1.6f);
+    }
+    pts.clear();
+  };
+  for (size_t i = 0; i < db.size(); i++) {
+    const double f = first + i * bin;
+    if (std::isnan(db[i]) || f < lo || f > hi) {
+      flush();
+      continue;
+    }
+    pts.push_back(ImVec2(X(f), Y(db[i])));
+  }
+  flush();
+  if (db.empty()) {
+    const char *t = a.open() ? "Sweeping..." : "No adapter";
+    dl->AddText(ImVec2(g.a.x + gw / 2 - 30, g.a.y + gh / 2), IM_COL32(150, 150, 160, 255), t);
+  }
+
+  // the channel plan's marks
+  std::vector<Marker> marks;
+  if (a.s.marks == SpecMarks::Dji)
+    marks = dji_plan(a.s.dji_model);
+  else
+    for (const auto &c : a.s.marks == SpecMarks::Hdz ? hdz_channels(a.s.band) : analog_channels(a.s.band))
+      marks.push_back({c.name(), double(c.mhz)});
+  for (const auto &m : marks) {
+    if (m.mhz < lo || m.mhz > hi) continue;
+    dl->AddLine(ImVec2(X(m.mhz), g.b.y), ImVec2(X(m.mhz), g.b.y + 8), IM_COL32(200, 200, 210, 255), 1.5f);
+    const ImVec2 ts = ImGui::CalcTextSize(m.name.c_str());
+    dl->AddText(ImVec2(X(m.mhz) - ts.x / 2, g.b.y + 10), IM_COL32(220, 220, 230, 255), m.name.c_str());
+  }
+
+  // carriers: dots, labelled
+  struct Hit {
+    double mhz;
+    std::string kind;
+  };
+  std::vector<Hit> hits;
+  if (sp.contains("carriers"))
+    for (const auto &c : sp["carriers"]) {
+      const double mhz = c.value("mhz", 0.0);
+      if (mhz < lo || mhz > hi) continue;
+      const std::string kind = c.value("kind", "");
+      const bool watchable = kind.empty() || kind == "analog" || kind.rfind("hdzero", 0) == 0;
+      const float y = Y(c.value("snr", 0.0));
+      dl->AddCircleFilled(ImVec2(X(mhz), y), 4.5f, watchable ? kLive : kIdle);
+      hits.push_back({mhz, kind});
+    }
+
+  // the cursor: frequency, channel, and a click to watch
+  const ImVec2 mp = ImGui::GetIO().MousePos;
+  if (mp.x >= g.a.x && mp.x <= g.b.x && mp.y >= g.a.y && mp.y <= g.b.y + 30 &&
+      !ImGui::GetIO().WantCaptureMouse) {
+    const double mhz = lo + (mp.x - g.a.x) / gw * (hi - lo);
+    dl->AddLine(ImVec2(mp.x, g.a.y), ImVec2(mp.x, g.b.y), IM_COL32(255, 255, 255, 60));
+    const Hit *near = nullptr;
+    for (const auto &h : hits)
+      if (std::fabs(h.mhz - mhz) < 6 && (!near || std::fabs(h.mhz - mhz) < std::fabs(near->mhz - mhz))) near = &h;
+    const double at_mhz = near ? near->mhz : mhz;
+    const bool hdz = near && near->kind.rfind("hdzero", 0) == 0;
+    const bool other = near && !hdz && !near->kind.empty() && near->kind != "analog";
+    char t[120];
+    if (near)
+      std::snprintf(t, sizeof t, "%s %s  %.0f MHz  -  %s", hdz ? "HDZero" : other ? near->kind.c_str() : "Analog",
+                    channel_name(at_mhz, a.s.band).c_str(), at_mhz,
+                    other ? "cannot be decoded" : "click to watch");
+    else
+      std::snprintf(t, sizeof t, "%.0f MHz (%s)", mhz, channel_name(mhz, a.s.band).c_str());
+    ImGui::SetTooltip("%s", t);
+    if (near && !other && ImGui::IsMouseClicked(0)) {
+      auto ch = channel_at(at_mhz, a.s.band);
+      if (hdz) {
+        if (ch) a.s.band = ch->band == 'L' ? 'L' : 'R';
+        pick_channel(a, ch ? ch->mhz : int(std::lround(at_mhz)), true);
+      } else {
+        if (ch) a.s.band = ch->band;
+        pick_channel(a, ch ? ch->mhz : int(std::lround(at_mhz)), false);
+      }
+      a.go(App::TabChannel);
+    }
+  }
+  char title[80];
+  std::snprintf(title, sizeof title, "Spectrum %.0f-%.0f MHz   (passes: %d)", lo, hi, sp.value("sweeps", 0));
+  dl->AddText(ImVec2(g.a.x, area.a.y + 12), IM_COL32(220, 220, 230, 255), title);
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Keyboard
+
+void step_channel(App &a, int dir) {
+  const auto chans = a.s.hdzero ? hdz_channels(a.s.band) : analog_channels(a.s.band);
+  int i = -1;
+  for (size_t k = 0; k < chans.size(); k++)
+    if (chans[k].mhz == a.s.channel_mhz) i = int(k);
+  i = i < 0 ? 0 : (i + dir + int(chans.size())) % int(chans.size());
+  pick_channel(a, chans[i].mhz, a.s.hdzero);
+}
+
+void step_band(App &a, int dir) {
+  if (a.s.hdzero) {
+    a.s.band = a.s.band == 'L' ? 'R' : 'L';
+  } else {
+    int i = 0;
+    for (int k = 0; k < 6; k++)
+      if (kBands[k] == a.s.band) i = k;
+    a.s.band = kBands[(i + dir + 6) % 6];
+  }
+  a.s.save();
+}
+
+void toggle_fullscreen(App &a, GLFWwindow *w) {
+  if (!a.fullscreen) {
+    glfwGetWindowPos(w, &a.win_x, &a.win_y);
+    glfwGetWindowSize(w, &a.win_w, &a.win_h);
+    GLFWmonitor *m = glfwGetPrimaryMonitor();
+    const GLFWvidmode *mode = glfwGetVideoMode(m);
+    glfwSetWindowMonitor(w, m, 0, 0, mode->width, mode->height, mode->refreshRate);
+  } else {
+    glfwSetWindowMonitor(w, nullptr, a.win_x, a.win_y, a.win_w, a.win_h, 0);
+  }
+  a.fullscreen = !a.fullscreen;
+}
+
+void keys(App &a, GLFWwindow *w) {
+  if (ImGui::GetIO().WantTextInput) return;
+  if (ImGui::IsKeyPressed(ImGuiKey_Tab, false) || ImGui::IsKeyPressed(ImGuiKey_M, false)) a.panel = !a.panel;
+  if (ImGui::IsKeyPressed(ImGuiKey_F, false)) toggle_fullscreen(a, w);
+  if (ImGui::IsKeyPressed(ImGuiKey_Escape, false) && a.fullscreen) toggle_fullscreen(a, w);
+  if (ImGui::IsKeyPressed(ImGuiKey_S, false) && a.open() && a.status.value("mode", "") != "scan") {
+    a.go(App::TabChannel);
+    start_scan(a);
+  }
+  if (ImGui::IsKeyPressed(ImGuiKey_I, false)) {
+    a.s.stats = !a.s.stats;
+    a.s.save();
+  }
+  if (ImGui::IsKeyPressed(ImGuiKey_O, false)) {
+    a.s.osd = !a.s.osd;
+    a.s.save();
+    if (a.radio) apply_picture(a);
+  }
+  if (a.tab != App::TabSpectrum) {
+    if (ImGui::IsKeyPressed(ImGuiKey_RightArrow)) step_channel(a, 1);
+    if (ImGui::IsKeyPressed(ImGuiKey_LeftArrow)) step_channel(a, -1);
+    if (ImGui::IsKeyPressed(ImGuiKey_UpArrow)) step_band(a, -1);
+    if (ImGui::IsKeyPressed(ImGuiKey_DownArrow)) step_band(a, 1);
+    for (int n = 1; n <= 8; n++)
+      if (ImGui::IsKeyPressed(ImGuiKey(ImGuiKey_1 + n - 1), false)) {
+        const auto chans = a.s.hdzero ? hdz_channels(a.s.band) : analog_channels(a.s.band);
+        pick_channel(a, chans[n - 1].mhz, a.s.hdzero);
+      }
+  }
+  if (ImGui::IsKeyPressed(ImGuiKey_H, false)) {
+    a.s.hdzero = !a.s.hdzero;
+    if (a.s.hdzero && a.s.band != 'L') a.s.band = 'R';
+    a.s.save();
+    if (a.s.channel_mhz) watch_current(a, true);
+  }
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// A little script for testing without a person at the keyboard (FPVDESK_SCRIPT="2:tab=spectrum;6:shot=a.ppm;8:quit")
+
+struct Step {
+  double t;
+  std::string what;
+};
+std::vector<Step> g_script;
+void load_script() {
+  const char *s = std::getenv("FPVDESK_SCRIPT");
+  if (!s) return;
+  std::string all = s;
+  size_t i = 0;
+  while (i < all.size()) {
+    size_t j = all.find(';', i);
+    if (j == std::string::npos) j = all.size();
+    const std::string part = all.substr(i, j - i);
+    const size_t c = part.find(':');
+    if (c != std::string::npos) g_script.push_back({std::atof(part.substr(0, c).c_str()), part.substr(c + 1)});
+    i = j + 1;
+  }
+}
+void save_shot(const std::string &path, int w, int h) {
+  std::vector<uint8_t> px(size_t(w) * h * 3);
+  glPixelStorei(GL_PACK_ALIGNMENT, 1);
+  glReadPixels(0, 0, w, h, GL_RGB, GL_UNSIGNED_BYTE, px.data());
+  FILE *f = std::fopen(path.c_str(), "wb");
+  if (!f) return;
+  std::fprintf(f, "P6\n%d %d\n255\n", w, h);
+  for (int y = h - 1; y >= 0; y--) std::fwrite(&px[size_t(y) * w * 3], 1, size_t(w) * 3, f);
+  std::fclose(f);
+}
+void run_script(App &a, double t, int fbw, int fbh, GLFWwindow *win) {
+  while (!g_script.empty() && g_script.front().t <= t) {
+    const std::string w = g_script.front().what;
+    g_script.erase(g_script.begin());
+    KP_LOGI("script: %s", w.c_str());
+    if (w == "quit") glfwSetWindowShouldClose(win, 1);
+    else if (w == "scan") start_scan(a);
+    else if (w == "panel") a.panel = !a.panel;
+    else if (w.rfind("shot=", 0) == 0) save_shot(w.substr(5), fbw, fbh);
+    else if (w == "tab=channel") a.go(App::TabChannel);
+    else if (w == "tab=spectrum") a.go(App::TabSpectrum);
+    else if (w == "tab=picture") a.go(App::TabPicture);
+    else if (w == "tab=radio") a.go(App::TabRadio);
+    else if (w.rfind("watch=", 0) == 0) {
+      const bool hdz = w.back() == 'h';
+      pick_channel(a, std::atoi(w.c_str() + 6), hdz);
+    }
+  }
+}
+
+void style() {
+  ImGui::StyleColorsDark();
+  ImGuiStyle &s = ImGui::GetStyle();
+  s.WindowRounding = 0;
+  s.FrameRounding = 6;
+  s.GrabRounding = 6;
+  s.FramePadding = ImVec2(10, 6);
+  s.ItemSpacing = ImVec2(10, 8);
+  s.WindowPadding = ImVec2(16, 14);
+  s.WindowBorderSize = 0;
+  ImVec4 *c = s.Colors;
+  c[ImGuiCol_WindowBg] = ImVec4(0.08f, 0.085f, 0.10f, 0.97f);
+  c[ImGuiCol_Button] = ImVec4(0.18f, 0.19f, 0.23f, 1);
+  c[ImGuiCol_ButtonHovered] = ImVec4(0.26f, 0.27f, 0.32f, 1);
+  c[ImGuiCol_ButtonActive] = ImVec4(0.96f, 0.45f, 0.10f, 1);
+  c[ImGuiCol_FrameBg] = ImVec4(0.16f, 0.17f, 0.21f, 1);
+  c[ImGuiCol_FrameBgHovered] = ImVec4(0.22f, 0.23f, 0.28f, 1);
+  c[ImGuiCol_CheckMark] = kAccent;
+  c[ImGuiCol_SliderGrab] = kAccent;
+  c[ImGuiCol_SliderGrabActive] = kAccent;
+  c[ImGuiCol_Tab] = ImVec4(0.14f, 0.15f, 0.18f, 1);
+  c[ImGuiCol_TabHovered] = ImVec4(0.30f, 0.20f, 0.12f, 1);
+  c[ImGuiCol_TabSelected] = ImVec4(0.96f, 0.45f, 0.10f, 1);
+  c[ImGuiCol_TabSelectedOverline] = kAccent;
+  c[ImGuiCol_Header] = ImVec4(0.96f, 0.45f, 0.10f, 0.35f);
+  c[ImGuiCol_HeaderHovered] = ImVec4(0.96f, 0.45f, 0.10f, 0.5f);
+  c[ImGuiCol_TableRowBgAlt] = ImVec4(1, 1, 1, 0.03f);
+  c[ImGuiCol_Separator] = ImVec4(1, 1, 1, 0.08f);
+}
+
+void load_fonts(float scale) {
+  ImGuiIO &io = ImGui::GetIO();
+  static const ImWchar ranges[] = {0x0020, 0x00FF, 0x2010, 0x2027, 0};
+  const char *candidates[] = {"/System/Library/Fonts/Supplemental/Arial.ttf", "/Library/Fonts/Arial.ttf",
+                              "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"};
+  ImFontConfig cfg;
+  cfg.OversampleH = 2;
+  for (const char *p : candidates)
+    if (fs::exists(p) && io.Fonts->AddFontFromFileTTF(p, 15.f * scale, &cfg, ranges)) {
+      io.FontGlobalScale = 1.f / scale;
+      return;
+    }
+  cfg.SizePixels = 13.f * scale;
+  io.Fonts->AddFontDefault(&cfg);
+  io.FontGlobalScale = 1.f / scale;
+}
+
+std::string font_path() {
+#ifdef __APPLE__
+  // inside the app bundle: fpvDESK.app/Contents/Resources
+  char buf[4096];
+  uint32_t n = sizeof buf;
+  if (_NSGetExecutablePath(buf, &n) == 0) {
+    const fs::path p = fs::path(buf).parent_path().parent_path() / "Resources" / "BTFL_000.bmp";
+    if (fs::exists(p)) return p.string();
+  }
+#endif
+  return FPVDESK_FONT;
+}
+
+}  // namespace
+
+int main(int argc, char **argv) {
+  if (argc > 1 && std::strcmp(argv[1], "--usb3-switch") == 0) return usb3_switch_helper(argc, argv);
+  App a;
+  a.s.load();
+  {
+    std::lock_guard<std::mutex> lk(g_log_m);
+    g_log = std::fopen((Settings::dir() + "/fpvdesk.log").c_str(), "a");
+    if (const char *home = std::getenv("HOME"); home && fs::is_directory(std::string(home) + "/fpvDESK"))
+      g_log2 = std::fopen((std::string(home) + "/fpvDESK/fpvdesk.log").c_str(), "a");
+  }
+  kp::set_log_sink(log_sink);
+  KP_LOGI("fpvDESK starting");
+  load_script();
+
+  a.radio = std::make_unique<kp::Radio>([](const kp::Frame &f) { g_pic.take(f); });
+  if (load_bmp_argb(font_path(), a.font_px, a.font_w, a.font_h)) {
+    if (!a.radio->set_osd_font(a.font_px.data(), a.font_w, a.font_h)) KP_LOGW("osd: font not taken");
+  } else {
+    KP_LOGW("osd: no font at %s", font_path().c_str());
+  }
+  apply_all(a, false);
+
+  if (!glfwInit()) return 1;
+  glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 3);
+  glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 2);
+  glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
+  glfwWindowHint(GLFW_OPENGL_FORWARD_COMPAT, GL_TRUE);
+#ifdef __APPLE__
+  glfwWindowHint(GLFW_COCOA_RETINA_FRAMEBUFFER, GL_TRUE);
+#endif
+  GLFWwindow *win = glfwCreateWindow(a.win_w, a.win_h, "fpvDESK", nullptr, nullptr);
+  if (!win) return 1;
+  glfwSetWindowSizeLimits(win, 800, 520, GLFW_DONT_CARE, GLFW_DONT_CARE);
+  glfwMakeContextCurrent(win);
+  glfwSwapInterval(1);
+
+  IMGUI_CHECKVERSION();
+  ImGui::CreateContext();
+  ImGui::GetIO().IniFilename = nullptr;
+  style();
+  float xs = 1, ys = 1;
+  glfwGetWindowContentScale(win, &xs, &ys);
+#ifdef __APPLE__
+  load_fonts(std::max(1.f, xs));  // macOS: window coordinates are points; the font is drawn at the pixel size
+#else
+  load_fonts(1.f);
+  if (xs > 1.2f) ImGui::GetStyle().ScaleAllSizes(xs), ImGui::GetIO().FontGlobalScale = xs;
+#endif
+  ImGui_ImplGlfw_InitForOpenGL(win, true);
+  ImGui_ImplOpenGL3_Init("#version 150");
+
+  GLuint tex = 0;
+  glGenTextures(1, &tex);
+  glBindTexture(GL_TEXTURE_2D, tex);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+  int tw = 0, th = 0;
+  uint64_t seen = ~0ull;
+
+  a.link_thread = std::thread([&a] { link_loop(a); });
+  const double t0 = now_s();
+
+  while (!glfwWindowShouldClose(win)) {
+    glfwPollEvents();
+    const double t = now_s();
+
+    if (a.just_opened.exchange(false)) {
+      apply_all(a, false);
+      if (a.tab == App::TabSpectrum) start_sweep(a);
+      else if (a.s.channel_mhz > 0) watch_current(a, true);
+      else start_scan(a);  // first run: find something to watch
+    }
+    if (a.open() && t - a.status_t > 0.25) {
+      try { a.status = json::parse(a.radio->status_json()); } catch (...) {}
+      a.status_t = t;
+      follow_radio(a);
+    } else if (!a.open()) {
+      a.status = json::object();
+    }
+    if (a.open() && a.tab == App::TabSpectrum && t - a.spectrum_t > 0.2) {
+      const auto [lo, hi] = sweep_span(a);
+      try { a.spectrum = json::parse(a.radio->spectrum_json(lo * 1e6, hi * 1e6)); } catch (...) {}
+      a.spectrum_t = t;
+    }
+    // into the Spectrum tab: sweep; out of it: back to the channel
+    if (a.tab != a.shown_tab) {
+      if (a.tab == App::TabSpectrum) start_sweep(a);
+      else if (a.shown_tab == App::TabSpectrum && a.open()) {
+        if (a.s.channel_mhz > 0) watch_current(a, true);
+        else a.radio->idle();
+      }
+      a.shown_tab = a.tab;
+    }
+
+    // the newest picture to the texture
+    {
+      std::lock_guard<std::mutex> l(g_pic.m);
+      if (g_pic.version != seen && g_pic.w > 0) {
+        glBindTexture(GL_TEXTURE_2D, tex);
+        if (g_pic.w != tw || g_pic.h != th) {
+          tw = g_pic.w;
+          th = g_pic.h;
+          glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, tw, th, 0, GL_RGBA, GL_UNSIGNED_BYTE, g_pic.px.data());
+        } else {
+          glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, tw, th, GL_RGBA, GL_UNSIGNED_BYTE, g_pic.px.data());
+        }
+      }
+      if (g_pic.w == 0) tw = th = 0;
+      seen = g_pic.version;
+    }
+
+    ImGui_ImplOpenGL3_NewFrame();
+    ImGui_ImplGlfw_NewFrame();
+    ImGui::NewFrame();
+    keys(a, win);
+
+    const ImGuiViewport *vp = ImGui::GetMainViewport();
+    const float pw = a.panel ? std::min(420.f, vp->Size.x * 0.45f) : 0;
+    const Rect view{ImVec2(vp->Pos.x + pw, vp->Pos.y), ImVec2(vp->Pos.x + vp->Size.x, vp->Pos.y + vp->Size.y)};
+    if (a.tab == App::TabSpectrum && a.panel) draw_spectrum(a, view);
+    else draw_picture(a, tex, tw, th, view);
+
+    if (a.panel) {
+      ImGui::SetNextWindowPos(vp->Pos);
+      ImGui::SetNextWindowSize(ImVec2(pw, vp->Size.y));
+      ImGui::Begin("panel", nullptr,
+                   ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove |
+                       ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoBringToFrontOnFocus);
+      ImGui::TextColored(kAccent, "fpvDESK");
+      ImGui::SameLine(ImGui::GetContentRegionAvail().x - 70);
+      if (ImGui::SmallButton("Hide (Tab)")) a.panel = false;
+      const auto [msg, col] = status_line(a);
+      ImGui::PushStyleColor(ImGuiCol_Text, ImGui::ColorConvertU32ToFloat4(col));
+      ImGui::TextWrapped("%s", msg.c_str());
+      ImGui::PopStyleColor();
+      ImGui::Dummy(ImVec2(0, 2));
+      if (ImGui::BeginTabBar("tabs")) {
+        const struct {
+          const char *name;
+          App::Tab tab;
+        } tabs[] = {{"Channel", App::TabChannel}, {"Spectrum", App::TabSpectrum}, {"Picture", App::TabPicture},
+                    {"Radio", App::TabRadio}};
+        for (const auto &tb : tabs) {
+          const bool force = a.force_tab == int(tb.tab);
+          if (ImGui::BeginTabItem(tb.name, nullptr, force ? ImGuiTabItemFlags_SetSelected : 0)) {
+            if (a.force_tab < 0 || force) a.tab = tb.tab;
+            ImGui::BeginChild("tabbody", ImVec2(0, 0), ImGuiChildFlags_None);
+            switch (tb.tab) {
+              case App::TabChannel: tab_channel(a); break;
+              case App::TabSpectrum: tab_spectrum(a); break;
+              case App::TabPicture: tab_picture(a); break;
+              case App::TabRadio: tab_radio(a); break;
+            }
+            ImGui::EndChild();
+            ImGui::EndTabItem();
+          }
+        }
+        ImGui::EndTabBar();
+        a.force_tab = -1;
+      }
+      ImGui::End();
+    } else {
+      // a small button to bring the menu back
+      ImGui::SetNextWindowPos(ImVec2(vp->Pos.x + vp->Size.x - 90, vp->Pos.y + vp->Size.y - 46));
+      ImGui::SetNextWindowBgAlpha(0.f);
+      ImGui::Begin("menu", nullptr,
+                   ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoMove);
+      if (ImGui::Button("Menu")) a.panel = true;
+      ImGui::End();
+    }
+
+    ImGui::Render();
+    int fbw, fbh;
+    glfwGetFramebufferSize(win, &fbw, &fbh);
+    glViewport(0, 0, fbw, fbh);
+    glClearColor(0, 0, 0, 1);
+    glClear(GL_COLOR_BUFFER_BIT);
+    ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
+    run_script(a, t - t0, fbw, fbh, win);
+    glfwSwapBuffers(win);
+  }
+
+  // closing: the adapter thread may be inside a USB call that never returns (a vanished adapter): wait 2 s at most
+  a.quit = true;
+  a.s.save();
+  glfwHideWindow(win);
+  std::atomic<bool> closed{false};
+  std::thread([&] {
+    if (a.link_thread.joinable()) a.link_thread.join();
+    a.radio->close();
+    closed = true;
+  }).detach();
+  for (int i = 0; i < 40 && !closed; i++) std::this_thread::sleep_for(std::chrono::milliseconds(50));
+  if (!closed) {
+    KP_LOGW("closing: the adapter did not let go; leaving anyway");
+    std::_Exit(0);
+  }
+  ImGui_ImplOpenGL3_Shutdown();
+  ImGui_ImplGlfw_Shutdown();
+  ImGui::DestroyContext();
+  glfwDestroyWindow(win);
+  glfwTerminate();
+  KP_LOGI("fpvDESK closed");
+  return 0;
+}
