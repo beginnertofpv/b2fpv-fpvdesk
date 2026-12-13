@@ -1,8 +1,13 @@
-# Builds fpvDESK-mac.zip on a GitHub Mac. Run it from the Actions tab ("Run workflow"), or push a tag such as
-# v0.1.1 to also publish the zip as a release.
+# Builds fpvDESK-mac.zip on a GitHub Mac. From the Actions tab: "Build Mac app" -> "Run workflow". With a version
+# filled in (such as v0.1.1) it also publishes the zip as a release of that version; leave it empty for a test build.
 name: Build Mac app
 on:
   workflow_dispatch:
+    inputs:
+      version:
+        description: "Release version to publish (e.g. v0.1.1); empty = build only"
+        required: false
+        default: ""
   push:
     tags: ["v*"]
 permissions:
@@ -19,7 +24,17 @@ jobs:
           name: fpvDESK-mac
           path: fpvDESK-mac.zip
       - name: Release
-        if: startsWith(github.ref, 'refs/tags/')
+        if: startsWith(github.ref, 'refs/tags/') || inputs.version != ''
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ inputs.version || github.ref_name }}
+          name: fpvDESK ${{ inputs.version || github.ref_name }}
+          target_commitish: ${{ github.sha }}
           files: fpvDESK-mac.zip
+          body: |
+            fpvDESK for Mac: Apple Silicon and Intel, macOS 12 or later. Download **fpvDESK-mac.zip**, unzip it and
+            drag fpvDESK into Applications. The first time, macOS blocks it: System Settings -> Privacy & Security ->
+            Open Anyway.
+
+            **Early test version:** on the first Mac tested (a MacBook Air), the adapter's stream stalls and no picture
+            comes up yet. If you try it, please open an issue saying which Mac you have and whether you got a picture.
