@@ -27,6 +27,10 @@ say "Building the receiver for the browser (fpvDROID's build-web.sh)"
 sed -i 's/-sEXPORTED_RUNTIME_METHODS=stringToNewUTF8,HEAPU8,HEAP32/-sEXPORTED_RUNTIME_METHODS=stringToNewUTF8,HEAPU8,HEAP32,ENV/' \
   fpvDROID/web/CMakeLists.txt
 grep -q 'HEAP32,ENV' fpvDROID/web/CMakeLists.txt || { echo "fpvDROID's web/CMakeLists.txt changed: update this script"; exit 1; }
+# where its libusb build leaves libusb-1.0.pc, for devourer's pkg-config: fpvDROID passes it in variables that
+# Nix's pkg-config reads, a plain one (Ubuntu's, GitHub's) reads only these
+export PKG_CONFIG_PATH="$HERE/fpvDROID/build/web/prefix/lib/pkgconfig"
+export EM_PKG_CONFIG_PATH="$PKG_CONFIG_PATH"
 FPVDROID_MIPS_PREFIX=mipsel-linux-gnu- fpvDROID/scripts/build-web.sh
 git -C fpvDROID checkout -q -- web/CMakeLists.txt
 
