@@ -7,7 +7,7 @@ adapter into a Mac or a Windows PC and fpvDESK turns it into a 5.8 GHz receiver 
 colour) and **HDZero** (with the OSD). It has a channel scanner and a spectrum analyser that shows what's on
 the air.
 
-Made by [Beginner to FPV](https://b2fpv.com). The receiver inside, the bit that does the actual radio magic, is
+Made by [Beginner to FPV](https://b2fpv.com). Quick-start page on our site: **[b2fpv.com/pages/fpvdesk](https://b2fpv.com/pages/fpvdesk)**. The receiver inside, the bit that does the actual radio magic, is
 [fpvDROID](https://github.com/Auburn/fpvDROID) by Auburn, unchanged. Windows USB fixes come from
 [Play RX](https://github.com/scerstt/PlayRX).
 
