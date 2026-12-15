@@ -16,6 +16,11 @@ bool load_bmp_argb(const std::string &path, std::vector<uint32_t> &px, int &w, i
   uint8_t buf[65536];
   for (size_t n; (n = std::fread(buf, 1, sizeof buf, f)) > 0;) d.insert(d.end(), buf, buf + n);
   std::fclose(f);
+  return bmp_argb(d.data(), d.size(), px, w, h);
+}
+
+bool bmp_argb(const uint8_t *data, size_t size, std::vector<uint32_t> &px, int &w, int &h) {
+  const std::vector<uint8_t> d(data, data + size);
   if (d.size() < 54 || d[0] != 'B' || d[1] != 'M') return false;
   const uint32_t off = u32(&d[10]), hdr = u32(&d[14]);
   const int32_t bw = int32_t(u32(&d[18])), bh = int32_t(u32(&d[22]));

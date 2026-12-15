@@ -7,7 +7,7 @@ LOG="$SRC/build.log"
   echo "fpvDESK build $(date)"
   pkill -9 -x fpvDESK 2>/dev/null && sleep 1  # a running (or stuck) copy holds the adapter
   mkdir -p "$HOME/fpvDESK" "$HOME/Applications"
-  rsync -a --exclude build --exclude fpvDROID --exclude fpvDESK.app --exclude build.log --exclude .tools --exclude deps "$SRC/" "$HOME/fpvDESK/"
+  rsync -a --exclude build --exclude fpvDROID --exclude fpvDESK.app --exclude build.log --exclude .tools --exclude deps --exclude dist "$SRC/" "$HOME/fpvDESK/"
   cd "$HOME/fpvDESK" && ./build-mac.sh --no-open && {
     rm -rf "$HOME/Applications/fpvDESK.app"
     cp -R "$HOME/fpvDESK/fpvDESK.app" "$HOME/Applications/"

@@ -16,6 +16,6 @@
   <key>LSApplicationCategoryType</key><string>public.app-category.utilities</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSAppSleepDisabled</key><true/>
-  <key>NSHumanReadableCopyright</key><string>GPL-2.0. Receiver from fpvDROID (github.com/Auburn/fpvDROID).</string>
+  <key>NSHumanReadableCopyright</key><string>B2FPV. GPL-2.0. Receiver from fpvDROID (github.com/Auburn/fpvDROID).</string>
 </dict>
 </plist>

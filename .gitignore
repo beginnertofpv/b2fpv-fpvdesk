@@ -1,6 +1,8 @@
 build/
 build-*/
-fpvDROID/
+fpvDROID
 fpvDESK.app/
 .tools/
 deps/
+dist/
+*.zip

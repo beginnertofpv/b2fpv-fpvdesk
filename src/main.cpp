@@ -36,9 +36,23 @@
 #include "settings.h"
 #include "video.h"
 
+// Windows last: its headers define near, far, NEAR and FAR, names the receiver uses
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#include <shellapi.h>
+#include <mmsystem.h>
+#endif
+
 #ifndef GL_CLAMP_TO_EDGE
 #define GL_CLAMP_TO_EDGE 0x812F
 #endif
+
+// built into the program (cmake/embed.cmake)
+extern const unsigned char fpvdesk_bebas[], fpvdesk_barlow[], fpvdesk_barlow_semibold[], fpvdesk_osd_font[];
+extern const unsigned long fpvdesk_bebas_size, fpvdesk_barlow_size, fpvdesk_barlow_semibold_size, fpvdesk_osd_font_size;
 
 using nlohmann::json;
 using namespace fpvdesk;
@@ -296,7 +310,11 @@ void link_loop(App &a) {
     } catch (const std::exception &e) {
       KP_LOGE("open failed: %s", e.what());
       a.link = Link::Failed;
-      a.say(std::string("Could not start the adapter: ") + (e.what()[0] ? e.what() : "unknown error"));
+      std::string m = std::string("Could not start the adapter: ") + (e.what()[0] ? e.what() : "unknown error");
+#ifdef _WIN32
+      m += ". On Windows the adapter needs the WinUSB driver, once: see \"First time on Windows\" in the README.";
+#endif
+      a.say(m);
       retry_at = now_s() + 4;
     }
   }
@@ -403,7 +421,11 @@ void follow_radio(App &a) {
 const ImU32 kLive = IM_COL32(64, 200, 110, 255), kBusy = IM_COL32(240, 180, 40, 255),
             kWarn = IM_COL32(245, 130, 40, 255), kErr = IM_COL32(235, 70, 60, 255),
             kIdle = IM_COL32(150, 150, 160, 255);
-const ImVec4 kAccent = ImVec4(0.96f, 0.45f, 0.10f, 1.f);  // the selected segment / channel
+// B2FPV red (#E03A2F): the selected segment / channel, the trace, the highlights
+const ImVec4 kAccent = ImVec4(224 / 255.f, 58 / 255.f, 47 / 255.f, 1.f);
+const ImU32 kRed = IM_COL32(224, 58, 47, 255);
+// the fonts: Barlow Condensed for text, Bebas Neue for headings and the big words (load_fonts)
+ImFont *g_head = nullptr, *g_big = nullptr, *g_bold = nullptr, *g_logo = nullptr;
 
 // A row of buttons of which one is chosen; returns the index clicked, or -1
 int segmented(const char *id, const std::vector<std::string> &items, int chosen, float width = -1) {
@@ -431,7 +453,11 @@ int segmented(const char *id, const std::vector<std::string> &items, int chosen,
 
 void section(const char *title) {
   ImGui::Dummy(ImVec2(0, 4));
-  ImGui::TextDisabled("%s", title);
+  if (g_head) ImGui::PushFont(g_head);
+  ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.62f, 0.62f, 0.66f, 1));
+  ImGui::TextUnformatted(title);
+  ImGui::PopStyleColor();
+  if (g_head) ImGui::PopFont();
   ImGui::Separator();
 }
 
@@ -706,15 +732,18 @@ void tab_radio(App &a) {
   }
   ImGui::Dummy(ImVec2(0, 4));
   if (ImGui::Button("Open the log folder")) {
-#ifdef __APPLE__
+#if defined(_WIN32)
+    ShellExecuteA(nullptr, "open", Settings::dir().c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+#elif defined(__APPLE__)
     if (std::system(("open \"" + Settings::dir() + "\"").c_str()) != 0) KP_LOGW("could not open the log folder");
 #else
     if (std::system(("xdg-open \"" + Settings::dir() + "\" &").c_str()) != 0) KP_LOGW("could not open the log folder");
 #endif
   }
   ImGui::Dummy(ImVec2(0, 8));
-  ImGui::TextDisabled("fpvDESK 0.1 - the receiver is fpvDROID's");
-  ImGui::TextDisabled("(github.com/Auburn/fpvDROID, GPL-2.0)");
+  ImGui::TextDisabled("fpvDESK " FPVDESK_VERSION " by B2FPV (Beginner to FPV)");
+  ImGui::TextDisabled("The receiver is fpvDROID's (by Auburn)");
+  ImGui::TextDisabled("github.com/beginnertofpv/b2fpv-fpvdesk  -  GPL-2.0");
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -754,13 +783,20 @@ void draw_picture(App &a, GLuint tex, int tw, int th, Rect area) {
     const char *msg = a.link == Link::Open ? (a.status.value("mode", "") == "scan" ? "Scanning..." : "No signal")
                                            : "No adapter";
     if (a.link == Link::Opening || a.link == Link::Switching) msg = "Starting...";
-    ImGui::PushFont(nullptr);
-    const float big = ImGui::GetFontSize() * 2.2f;
-    const ImVec2 ts = ImGui::GetFont()->CalcTextSizeA(big, FLT_MAX, 0, msg);
-    dl->AddText(ImGui::GetFont(), big,
-                ImVec2((area.a.x + area.b.x - ts.x) / 2, (area.a.y + area.b.y - ts.y) / 2),
-                IM_COL32(120, 120, 130, 255), msg);
-    ImGui::PopFont();
+    ImFont *f = g_big ? g_big : ImGui::GetFont();
+    const float big = f->FontSize * ImGui::GetIO().FontGlobalScale;
+    std::string up = msg;
+    for (auto &ch : up) ch = char(std::toupper(static_cast<unsigned char>(ch)));
+    const ImVec2 ts = f->CalcTextSizeA(big, FLT_MAX, 0, up.c_str());
+    const ImVec2 at((area.a.x + area.b.x - ts.x) / 2, (area.a.y + area.b.y - ts.y) / 2);
+    dl->AddText(f, big, at, IM_COL32(110, 110, 118, 255), up.c_str());
+    // B2FPV under it
+    if (g_head) {
+      const float hs = g_head->FontSize * ImGui::GetIO().FontGlobalScale;
+      const ImVec2 bs = g_head->CalcTextSizeA(hs, FLT_MAX, 0, "B2FPV  fpvDESK");
+      dl->AddText(g_head, hs, ImVec2((area.a.x + area.b.x - bs.x) / 2, at.y + ts.y + 8), IM_COL32(224, 58, 47, 160),
+                  "B2FPV  fpvDESK");
+    }
   }
 
   // the status pill: channel, frequency, SNR, frame rate
@@ -840,7 +876,7 @@ void draw_spectrum(App &a, Rect area) {
   const double at = sp.value("at_mhz", 0.0), atw = sp.value("at_width_mhz", 0.0);
   if (at > 0)
     dl->AddRectFilled(ImVec2(std::max(g.a.x, X(at - atw / 2)), g.b.y - 4),
-                      ImVec2(std::min(g.b.x, X(at + atw / 2)), g.b.y), IM_COL32(245, 115, 25, 200));
+                      ImVec2(std::min(g.b.x, X(at + atw / 2)), g.b.y), IM_COL32(224, 58, 47, 220));
 
   // the trace
   std::vector<ImVec2> pts;
@@ -848,9 +884,9 @@ void draw_spectrum(App &a, Rect area) {
     if (pts.size() >= 2) {
       for (size_t i = 1; i < pts.size(); i++) {
         ImVec2 q[4] = {pts[i - 1], pts[i], ImVec2(pts[i].x, g.b.y), ImVec2(pts[i - 1].x, g.b.y)};
-        dl->AddConvexPolyFilled(q, 4, IM_COL32(245, 115, 25, 50));
+        dl->AddConvexPolyFilled(q, 4, IM_COL32(224, 58, 47, 55));
       }
-      dl->AddPolyline(pts.data(), int(pts.size()), IM_COL32(250, 140, 50, 255), 0, 1.6f);
+      dl->AddPolyline(pts.data(), int(pts.size()), IM_COL32(240, 80, 66, 255), 0, 1.6f);
     }
     pts.clear();
   };
@@ -905,21 +941,21 @@ void draw_spectrum(App &a, Rect area) {
       !ImGui::GetIO().WantCaptureMouse) {
     const double mhz = lo + (mp.x - g.a.x) / gw * (hi - lo);
     dl->AddLine(ImVec2(mp.x, g.a.y), ImVec2(mp.x, g.b.y), IM_COL32(255, 255, 255, 60));
-    const Hit *near = nullptr;
+    const Hit *hit = nullptr;
     for (const auto &h : hits)
-      if (std::fabs(h.mhz - mhz) < 6 && (!near || std::fabs(h.mhz - mhz) < std::fabs(near->mhz - mhz))) near = &h;
-    const double at_mhz = near ? near->mhz : mhz;
-    const bool hdz = near && near->kind.rfind("hdzero", 0) == 0;
-    const bool other = near && !hdz && !near->kind.empty() && near->kind != "analog";
+      if (std::fabs(h.mhz - mhz) < 6 && (!hit || std::fabs(h.mhz - mhz) < std::fabs(hit->mhz - mhz))) hit = &h;
+    const double at_mhz = hit ? hit->mhz : mhz;
+    const bool hdz = hit && hit->kind.rfind("hdzero", 0) == 0;
+    const bool other = hit && !hdz && !hit->kind.empty() && hit->kind != "analog";
     char t[120];
-    if (near)
-      std::snprintf(t, sizeof t, "%s %s  %.0f MHz  -  %s", hdz ? "HDZero" : other ? near->kind.c_str() : "Analog",
+    if (hit)
+      std::snprintf(t, sizeof t, "%s %s  %.0f MHz  -  %s", hdz ? "HDZero" : other ? hit->kind.c_str() : "Analog",
                     channel_name(at_mhz, a.s.band).c_str(), at_mhz,
                     other ? "cannot be decoded" : "click to watch");
     else
       std::snprintf(t, sizeof t, "%.0f MHz (%s)", mhz, channel_name(mhz, a.s.band).c_str());
     ImGui::SetTooltip("%s", t);
-    if (near && !other && ImGui::IsMouseClicked(0)) {
+    if (hit && !other && ImGui::IsMouseClicked(0)) {
       auto ch = channel_at(at_mhz, a.s.band);
       if (hdz) {
         if (ch) a.s.band = ch->band == 'L' ? 'L' : 'R';
@@ -1066,60 +1102,72 @@ void style() {
   ImGui::StyleColorsDark();
   ImGuiStyle &s = ImGui::GetStyle();
   s.WindowRounding = 0;
-  s.FrameRounding = 6;
-  s.GrabRounding = 6;
+  s.FrameRounding = 3;
+  s.GrabRounding = 3;
+  s.TabRounding = 3;
   s.FramePadding = ImVec2(10, 6);
   s.ItemSpacing = ImVec2(10, 8);
-  s.WindowPadding = ImVec2(16, 14);
+  s.WindowPadding = ImVec2(18, 16);
   s.WindowBorderSize = 0;
+  s.TabBarOverlineSize = 0;
   ImVec4 *c = s.Colors;
-  c[ImGuiCol_WindowBg] = ImVec4(0.08f, 0.085f, 0.10f, 0.97f);
-  c[ImGuiCol_Button] = ImVec4(0.18f, 0.19f, 0.23f, 1);
-  c[ImGuiCol_ButtonHovered] = ImVec4(0.26f, 0.27f, 0.32f, 1);
-  c[ImGuiCol_ButtonActive] = ImVec4(0.96f, 0.45f, 0.10f, 1);
-  c[ImGuiCol_FrameBg] = ImVec4(0.16f, 0.17f, 0.21f, 1);
-  c[ImGuiCol_FrameBgHovered] = ImVec4(0.22f, 0.23f, 0.28f, 1);
-  c[ImGuiCol_CheckMark] = kAccent;
-  c[ImGuiCol_SliderGrab] = kAccent;
-  c[ImGuiCol_SliderGrabActive] = kAccent;
-  c[ImGuiCol_Tab] = ImVec4(0.14f, 0.15f, 0.18f, 1);
-  c[ImGuiCol_TabHovered] = ImVec4(0.30f, 0.20f, 0.12f, 1);
-  c[ImGuiCol_TabSelected] = ImVec4(0.96f, 0.45f, 0.10f, 1);
-  c[ImGuiCol_TabSelectedOverline] = kAccent;
-  c[ImGuiCol_Header] = ImVec4(0.96f, 0.45f, 0.10f, 0.35f);
-  c[ImGuiCol_HeaderHovered] = ImVec4(0.96f, 0.45f, 0.10f, 0.5f);
+  // B2FPV: dark, racing, red
+  const ImVec4 red = kAccent, red_dim(224 / 255.f, 58 / 255.f, 47 / 255.f, 0.35f);
+  c[ImGuiCol_Text] = ImVec4(0.94f, 0.94f, 0.95f, 1);
+  c[ImGuiCol_TextDisabled] = ImVec4(0.52f, 0.52f, 0.56f, 1);
+  c[ImGuiCol_WindowBg] = ImVec4(0.055f, 0.055f, 0.063f, 0.98f);
+  c[ImGuiCol_ChildBg] = ImVec4(0, 0, 0, 0);
+  c[ImGuiCol_PopupBg] = ImVec4(0.08f, 0.08f, 0.09f, 0.98f);
+  c[ImGuiCol_Border] = ImVec4(1, 1, 1, 0.08f);
+  c[ImGuiCol_Button] = ImVec4(0.13f, 0.13f, 0.15f, 1);
+  c[ImGuiCol_ButtonHovered] = ImVec4(0.21f, 0.21f, 0.24f, 1);
+  c[ImGuiCol_ButtonActive] = red;
+  c[ImGuiCol_FrameBg] = ImVec4(0.11f, 0.11f, 0.13f, 1);
+  c[ImGuiCol_FrameBgHovered] = ImVec4(0.17f, 0.17f, 0.2f, 1);
+  c[ImGuiCol_FrameBgActive] = ImVec4(0.2f, 0.2f, 0.23f, 1);
+  c[ImGuiCol_CheckMark] = red;
+  c[ImGuiCol_SliderGrab] = red;
+  c[ImGuiCol_SliderGrabActive] = red;
+  c[ImGuiCol_Tab] = ImVec4(0.1f, 0.1f, 0.115f, 1);
+  c[ImGuiCol_TabHovered] = ImVec4(0.35f, 0.12f, 0.1f, 1);
+  c[ImGuiCol_TabSelected] = red;
+  c[ImGuiCol_TabSelectedOverline] = red;
+  c[ImGuiCol_Header] = red_dim;
+  c[ImGuiCol_HeaderHovered] = ImVec4(224 / 255.f, 58 / 255.f, 47 / 255.f, 0.5f);
+  c[ImGuiCol_HeaderActive] = red;
+  c[ImGuiCol_TableHeaderBg] = ImVec4(0.1f, 0.1f, 0.115f, 1);
   c[ImGuiCol_TableRowBgAlt] = ImVec4(1, 1, 1, 0.03f);
-  c[ImGuiCol_Separator] = ImVec4(1, 1, 1, 0.08f);
+  c[ImGuiCol_Separator] = ImVec4(1, 1, 1, 0.07f);
+  c[ImGuiCol_ScrollbarGrab] = ImVec4(0.2f, 0.2f, 0.23f, 1);
 }
 
-void load_fonts(float scale) {
+// An environment setting for the radio, unless the person has set it already
+void default_env(const char *name, const char *value) {
+  if (std::getenv(name)) return;
+#ifdef _WIN32
+  _putenv_s(name, value);
+#else
+  setenv(name, value, 0);
+#endif
+}
+
+// px: pixels per window unit (the Retina factor on a Mac); global: ImGui's FontGlobalScale
+void load_fonts(float px, float global) {
   ImGuiIO &io = ImGui::GetIO();
   static const ImWchar ranges[] = {0x0020, 0x00FF, 0x2010, 0x2027, 0};
-  const char *candidates[] = {"/System/Library/Fonts/Supplemental/Arial.ttf", "/Library/Fonts/Arial.ttf",
-                              "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"};
-  ImFontConfig cfg;
-  cfg.OversampleH = 2;
-  for (const char *p : candidates)
-    if (fs::exists(p) && io.Fonts->AddFontFromFileTTF(p, 15.f * scale, &cfg, ranges)) {
-      io.FontGlobalScale = 1.f / scale;
-      return;
-    }
-  cfg.SizePixels = 13.f * scale;
-  io.Fonts->AddFontDefault(&cfg);
-  io.FontGlobalScale = 1.f / scale;
-}
-
-std::string font_path() {
-#ifdef __APPLE__
-  // inside the app bundle: fpvDESK.app/Contents/Resources
-  char buf[4096];
-  uint32_t n = sizeof buf;
-  if (_NSGetExecutablePath(buf, &n) == 0) {
-    const fs::path p = fs::path(buf).parent_path().parent_path() / "Resources" / "BTFL_000.bmp";
-    if (fs::exists(p)) return p.string();
-  }
-#endif
-  return FPVDESK_FONT;
+  auto add = [&](const unsigned char *data, unsigned long size, float points) {
+    ImFontConfig cfg;
+    cfg.FontDataOwnedByAtlas = false;  // the data is the program's own (embedded)
+    cfg.OversampleH = 2;
+    return io.Fonts->AddFontFromMemoryTTF(const_cast<unsigned char *>(data), int(size), points * px, &cfg, ranges);
+  };
+  ImFont *body = add(fpvdesk_barlow, fpvdesk_barlow_size, 17.f);  // the first one is the default
+  g_bold = add(fpvdesk_barlow_semibold, fpvdesk_barlow_semibold_size, 17.f);
+  g_head = add(fpvdesk_bebas, fpvdesk_bebas_size, 20.f);
+  g_big = add(fpvdesk_bebas, fpvdesk_bebas_size, 64.f);
+  g_logo = add(fpvdesk_bebas, fpvdesk_bebas_size, 30.f);
+  if (!body) io.Fonts->AddFontDefault();
+  io.FontGlobalScale = global;
 }
 
 }  // namespace
@@ -1135,14 +1183,24 @@ int main(int argc, char **argv) {
       g_log2 = std::fopen((std::string(home) + "/fpvDESK/fpvdesk.log").c_str(), "a");
   }
   kp::set_log_sink(log_sink);
-  KP_LOGI("fpvDESK starting");
+  KP_LOGI("fpvDESK " FPVDESK_VERSION " starting");
+  // The chip's C2H engine stalls on some USB 3 hosts (fpvDROID's patches/c2h-wedge.md): its onboard program can
+  // free it in place after 100 us, which fpvDROID arms only on Android. On a Mac without it the stream stopped
+  // every few banks; with it, it ran at full rate (tested on a MacBook Air). Armed here from the first run.
+  default_env("WSDR_WEDGE_US", "100");
+#ifdef _WIN32
+  // WinUSB RAW_IO on the adapter's bulk-IN endpoint (Play RX's libusb patch): without it Windows hands the reads
+  // to the USB controller one at a time and a 40 MS/s stream loses parts
+  default_env("LIBUSB_WINUSB_RAW_IO", "0x84");
+  timeBeginPeriod(1);  // sleeps and timeouts wake on time
+#endif
   load_script();
 
   a.radio = std::make_unique<kp::Radio>([](const kp::Frame &f) { g_pic.take(f); });
-  if (load_bmp_argb(font_path(), a.font_px, a.font_w, a.font_h)) {
+  if (bmp_argb(fpvdesk_osd_font, fpvdesk_osd_font_size, a.font_px, a.font_w, a.font_h)) {
     if (!a.radio->set_osd_font(a.font_px.data(), a.font_w, a.font_h)) KP_LOGW("osd: font not taken");
   } else {
-    KP_LOGW("osd: no font at %s", font_path().c_str());
+    KP_LOGW("osd: the built-in font did not load");
   }
   apply_all(a, false);
 
@@ -1154,7 +1212,7 @@ int main(int argc, char **argv) {
 #ifdef __APPLE__
   glfwWindowHint(GLFW_COCOA_RETINA_FRAMEBUFFER, GL_TRUE);
 #endif
-  GLFWwindow *win = glfwCreateWindow(a.win_w, a.win_h, "fpvDESK", nullptr, nullptr);
+  GLFWwindow *win = glfwCreateWindow(a.win_w, a.win_h, "fpvDESK  |  B2FPV", nullptr, nullptr);
   if (!win) return 1;
   glfwSetWindowSizeLimits(win, 800, 520, GLFW_DONT_CARE, GLFW_DONT_CARE);
   glfwMakeContextCurrent(win);
@@ -1167,10 +1225,12 @@ int main(int argc, char **argv) {
   float xs = 1, ys = 1;
   glfwGetWindowContentScale(win, &xs, &ys);
 #ifdef __APPLE__
-  load_fonts(std::max(1.f, xs));  // macOS: window coordinates are points; the font is drawn at the pixel size
+  load_fonts(std::max(1.f, xs), 1.f / std::max(1.f, xs));  // macOS: window units are points, the font is drawn in pixels
 #else
-  load_fonts(1.f);
-  if (xs > 1.2f) ImGui::GetStyle().ScaleAllSizes(xs), ImGui::GetIO().FontGlobalScale = xs;
+  // Windows / Linux: window units are pixels; a scaled display (125 %, 150 %...) gets bigger text and spacing
+  const float ui = std::max(1.f, xs);
+  load_fonts(ui, 1.f);
+  if (ui > 1.01f) ImGui::GetStyle().ScaleAllSizes(ui);
 #endif
   ImGui_ImplGlfw_InitForOpenGL(win, true);
   ImGui_ImplOpenGL3_Init("#version 150");
@@ -1254,7 +1314,12 @@ int main(int argc, char **argv) {
       ImGui::Begin("panel", nullptr,
                    ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove |
                        ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoBringToFrontOnFocus);
-      ImGui::TextColored(kAccent, "fpvDESK");
+      // B2FPV  fpvDESK
+      if (g_logo) ImGui::PushFont(g_logo);
+      ImGui::TextColored(kAccent, "B2FPV");
+      ImGui::SameLine(0, 8);
+      ImGui::TextUnformatted("fpvDESK");
+      if (g_logo) ImGui::PopFont();
       ImGui::SameLine(ImGui::GetContentRegionAvail().x - 70);
       if (ImGui::SmallButton("Hide (Tab)")) a.panel = false;
       const auto [msg, col] = status_line(a);

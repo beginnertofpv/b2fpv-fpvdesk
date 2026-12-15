@@ -11,6 +11,9 @@
 #include <thread>
 #include <vector>
 
+#include <future>
+#include <memory>
+#ifndef _WIN32
 #include <spawn.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -18,6 +21,7 @@
 #include <mach-o/dyld.h>
 #endif
 extern char **environ;
+#endif
 
 #include "session.h"
 #include "usbmode.h"
@@ -69,6 +73,7 @@ Adapter find_adapter() {
 // The switch ends with the adapter dropping off the bus on purpose. On macOS libusb can then wait for ever while it
 // lets go of the vanished device, so the switch runs in a helper process (this app, started again with
 // --usb3-switch) that is killed if it has not finished in a few seconds: by then the adapter has switched anyway.
+#ifndef _WIN32
 static std::string self_path() {
 #ifdef __APPLE__
   char buf[4096];
@@ -93,6 +98,33 @@ int usb3_switch_helper(int argc, char **argv) {
   _exit(r == wsdr::Usb3Switch::Requested ? 10 : 0);  // no clean-up: that is what can hang
 }
 
+#endif
+
+#ifdef _WIN32
+// Windows: WinUSB lets go of a vanished adapter, so the switch runs here, on a thread that is waited for 8 s at
+// most (and left behind if it never comes back: the adapter has switched by then anyway)
+int usb3_switch_helper(int, char **) { return 2; }
+
+std::string switch_to_usb3(const Adapter &a, bool force, bool *requested) {
+  if (requested) *requested = false;
+  auto done = std::make_shared<std::promise<std::pair<wsdr::Usb3Switch, std::string>>>();
+  auto got = done->get_future();
+  std::thread([a, force, done] {
+    std::string detail;
+    const auto r = wsdr::request_usb3(a.rtl_pid, a.bus, a.port, &detail, force);
+    done->set_value({r, detail});
+  }).detach();
+  if (got.wait_for(std::chrono::seconds(8)) != std::future_status::ready) {
+    if (requested) *requested = true;
+    return "requested (the adapter did not answer after dropping off)";
+  }
+  const auto [r, detail] = got.get();
+  if (requested) *requested = r == wsdr::Usb3Switch::Requested;
+  std::string out = wsdr::usb3_switch_name(r);
+  if (!detail.empty()) out += ": " + detail;
+  return out;
+}
+#else
 std::string switch_to_usb3(const Adapter &a, bool force, bool *requested) {
   if (requested) *requested = false;
   const std::string exe = self_path();
@@ -120,5 +152,6 @@ std::string switch_to_usb3(const Adapter &a, bool force, bool *requested) {
   if (requested) *requested = true;  // it hung letting go of the adapter: the switch was written
   return "requested (helper stopped after the adapter dropped off)";
 }
+#endif
 
 }  // namespace fpvdesk

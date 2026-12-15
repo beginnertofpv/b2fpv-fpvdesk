@@ -10,5 +10,7 @@ namespace fpvdesk {
 
 // 24- or 32-bit uncompressed (or BI_BITFIELDS) BMP; false: unreadable.
 bool load_bmp_argb(const std::string &path, std::vector<uint32_t> &px, int &w, int &h);
+// the same, from a BMP file's bytes in memory (the OSD font built into the program)
+bool bmp_argb(const uint8_t *data, size_t size, std::vector<uint32_t> &px, int &w, int &h);
 
 }  // namespace fpvdesk

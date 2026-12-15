@@ -10,7 +10,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 HERE=$(pwd)
 FPVDROID_URL=https://github.com/Auburn/fpvDROID
-FPVDROID_COMMIT=${FPVDROID_COMMIT:-cb757c2931c715d1a66932fe8d9775749765669d}  # tested with this one
+FPVDROID_COMMIT=${FPVDROID_COMMIT:-ea1b7795213090836c23eefeac8e692a15aa9bcf}  # tested with this one
 GLFW_TAG=3.4
 ARCHS="arm64;x86_64"  # one app for Apple Silicon and Intel Macs
 INSTALL=0
@@ -62,10 +62,10 @@ if [[ ! -d deps/glfw/.git ]]; then
 fi
 
 say "Building libusb"
-cmake -S mac/libusb -B build/libusb -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_DEPLOYMENT_TARGET=12.0 -DCMAKE_OSX_ARCHITECTURES="$ARCHS" \
+cmake -S cmake/libusb -B build/libusb-mac -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_DEPLOYMENT_TARGET=12.0 -DCMAKE_OSX_ARCHITECTURES="$ARCHS" \
   -DLIBUSB_SRC="$HERE/fpvDROID/third_party/libusb" -DCMAKE_INSTALL_PREFIX="$HERE/deps/prefix" >/dev/null
-cmake --build build/libusb
-cmake --install build/libusb >/dev/null
+cmake --build build/libusb-mac
+cmake --install build/libusb-mac >/dev/null
 
 say "Building fpvDESK (the first time takes a few minutes)"
 export PKG_CONFIG_PATH="$HERE/deps/prefix/lib/pkgconfig"

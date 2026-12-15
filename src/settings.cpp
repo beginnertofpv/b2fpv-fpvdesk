@@ -13,12 +13,17 @@ using nlohmann::json;
 namespace fs = std::filesystem;
 
 std::string Settings::dir() {
+#ifdef _WIN32
+  const char *appdata = std::getenv("APPDATA");
+  const fs::path d = fs::path(appdata ? appdata : ".") / "B2FPV" / "fpvDESK";
+#else
   const char *home = std::getenv("HOME");
   const fs::path h = home ? home : ".";
 #ifdef __APPLE__
   const fs::path d = h / "Library" / "Application Support" / "fpvDESK";
 #else
   const fs::path d = h / ".config" / "fpvdesk";
+#endif
 #endif
   std::error_code ec;
   fs::create_directories(d, ec);

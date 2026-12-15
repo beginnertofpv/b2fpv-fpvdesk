@@ -1,43 +1,64 @@
-# fpvDESK
+<p align="center"><img src="assets/icon.png" width="128" alt="fpvDESK icon"></p>
 
-**An FPV video receiver for your Mac.** Plug a cheap RTL8812BU Wi-Fi adapter into your Mac and watch **analog**
-(NTSC/PAL, in colour) and **HDZero** video, with HDZero's OSD, a channel scanner and a 5.8 GHz spectrum analyser.
-From Beginner to FPV (B2FPV).
+# fpvDESK by B2FPV
 
-The receiver itself (the radio, the analog and HDZero decoders, the spectrum) is
-[fpvDROID](https://github.com/Auburn/fpvDROID)'s, the Android app by Auburn, unchanged. fpvDESK is the Mac app
-around it.
+**Watch your FPV video on your computer. No goggles, no video receiver.** Plug a cheap RTL8812BU USB Wi-Fi
+adapter into a Mac or a Windows PC and fpvDESK turns it into a 5.8 GHz receiver for **analog** (NTSC/PAL, in
+colour) and **HDZero** (with the OSD). It has a channel scanner and a spectrum analyser that shows what's on
+the air.
 
-> **Status: early test version.** The app builds and runs, finds the adapter, switches it to USB 3 and starts the
-> radio. On the first Mac it was tried on (a MacBook Air), the adapter chip's data stream keeps stalling, so no
-> picture comes up yet. Other Macs may behave differently. If you try it, please
-> [open an issue](../../issues) and say which Mac you have and whether you got a picture. Attach `fpvdesk.log`
-> (Radio tab, *Open the log folder*).
+Made by [Beginner to FPV](https://b2fpv.com). The receiver inside, the bit that does the actual radio magic, is
+[fpvDROID](https://github.com/Auburn/fpvDROID) by Auburn, unchanged. Windows USB fixes come from
+[Play RX](https://github.com/scerstt/PlayRX).
+
+> **Test version.** It runs, finds the adapter and receives. It hasn't been tested on enough computers yet to
+> promise you a picture on yours. Try it and [open an issue](../../issues) with which computer you have and
+> whether you got a picture. Attach `fpvdesk.log` (Radio tab → *Open the log folder*).
 
 ## Download
 
-Get **fpvDESK-mac.zip** from [Releases](../../releases). It runs on Apple Silicon and Intel Macs with macOS 12 or
-later and needs nothing else installed. Unzip it and drag **fpvDESK** into Applications.
+Grab the zip for your computer from **[Releases](../../releases)**.
 
-The app isn't signed with an Apple Developer account, so the first time you open it macOS blocks it. Go to
-**System Settings → Privacy & Security**, scroll down and click **Open Anyway**. After that it opens normally.
+| | Mac | Windows |
+|---|---|---|
+| File | `fpvDESK-mac.zip` | `fpvDESK-windows-x64.zip` |
+| Runs on | macOS 12+, Apple Silicon or Intel | Windows 10 / 11, 64-bit |
+| Install | Unzip, drag **fpvDESK** into Applications | Unzip, run **fpvDESK.exe** |
+| First launch | macOS blocks it: System Settings → Privacy & Security → **Open Anyway** | "Unknown publisher": **More info** → **Run anyway** |
+| One-time setup | none | give the adapter the WinUSB driver ([below](#windows-first-time-only)) |
+
+Neither one is signed with a paid Apple or Microsoft certificate yet, hence the warnings.
 
 ## What you need
 
-- A Mac with macOS 12 or later.
-- A USB 3 Wi-Fi adapter with the Realtek **RTL8812BU** chip, the same as fpvDROID uses, such as the Comfast one or
-  a TP-Link Archer T4U v3. Plug it into a **USB 3** port.
+- An **RTL8812BU** USB 3 Wi-Fi adapter: TP-Link Archer T4U v3, Comfast, Cudy AC1300 (USB ID `2357:0115` or
+  `0bda:b812`). The RTL8812**AU** (T4U v1/v2) and Wi-Fi 6 adapters **don't** work.
+- A **USB 3** port. USB 2 doesn't have the speed for video. On a Mac with only USB-C, use a decent USB-C to
+  USB-A adapter or a powered USB 3 hub.
+
+## Windows: first time only
+
+Windows treats the adapter as a Wi-Fi card. fpvDESK needs it on the generic WinUSB driver:
+
+1. Plug in the adapter.
+2. Download and run [Zadig](https://zadig.akeo.ie/).
+3. **Options → List All Devices**, pick the adapter (USB ID `2357 0115` or `0BDA B812`).
+4. Make sure the driver on the right of the green arrow says **WinUSB**, then click **Replace Driver**.
+5. Unplug the adapter and plug it back in.
+
+It then stops working as Wi-Fi on that PC. To undo it: Device Manager → the adapter → Uninstall device (tick
+"delete the driver"), and replug.
 
 ## Using it
 
 1. Plug in the adapter and open fpvDESK. It switches the adapter to USB 3 and starts the radio, which takes a few
-   seconds. The line at the top of the panel says what is happening.
-2. **Channel tab**: pick Analog or HDZero, a band and a channel, or press **Scan**. On the very first run, the app
-   scans by itself.
-3. **Spectrum tab**: a live sweep of the band, with DJI, HDZero and Wi-Fi labelled. Click an analog or HDZero signal
+   seconds. The line under **B2FPV FPVDESK** tells you what's going on.
+2. **Channel**: pick Analog or HDZero, a band and a channel, or hit **Scan**. On the very first run it scans by
+   itself.
+3. **Spectrum**: a live sweep of the band, with DJI, HDZero and Wi-Fi labelled. Click an analog or HDZero signal
    to watch it.
-4. **Picture tab**: 4:3 or 16:9, Fit, Stretch or Crop, size, comb filter, smooth lines, low latency, HDZero OSD.
-5. **Radio tab**: gain, one antenna or both, analog tuning options, the adapter's state and the log folder.
+4. **Picture**: 4:3 or 16:9, Fit / Stretch / Crop, size, comb filter, smooth lines, low latency, HDZero OSD.
+5. **Radio**: gain, one antenna or both, tuning options, the adapter's state and the log folder.
 
 | Key | What it does |
 |---|---|
@@ -51,32 +72,52 @@ The app isn't signed with an Apple Developer account, so the first time you open
 | O | HDZero OSD on/off |
 | I | Status pill on/off |
 
+## When something's off
+
+- **"The adapter is on USB 2"**: video needs USB 3. Try another port, cable or hub, then unplug and replug.
+- **"Could not start the adapter"** on Windows: it doesn't have the WinUSB driver yet (above).
+- **No picture**: hit Scan, or check the Spectrum tab to see if anything is actually transmitting there.
+- **DJI and Walksnail** show up on the spectrum but can't be decoded, and neither can fpvDROID.
+- The log and settings live in `~/Library/Application Support/fpvDESK` (Mac) or `%APPDATA%\B2FPV\fpvDESK`
+  (Windows).
+
 ## Building it yourself
 
-You need Apple's command line tools and nothing else: no Homebrew and no admin password.
+**Mac**, with nothing but Apple's command line tools (no Homebrew, no admin password): download this project
+(green **Code** button → **Download ZIP**), unzip it and double-click **Build fpvDESK.command**, or run
+`./build-mac.sh`. It builds in `~/fpvDESK`, puts the app in your Applications folder and leaves
+`fpvDESK-mac.zip` beside the command file. **Adapter tests.command** runs short stream tests and writes
+`~/fpvDESK/diag.log`.
 
-1. Download this project (green **Code** button → **Download ZIP**) and unzip it.
-2. Double-click **Build fpvDESK.command**. If macOS says it can't verify it, right-click it and choose **Open**.
+**Windows**, cross-compiled on Linux (Ubuntu 24.04):
 
-It downloads its build tools into a folder of its own, fetches fpvDROID's receiver code, builds in `~/fpvDESK`, puts
-the app in your Applications folder, and leaves **fpvDESK-mac.zip** next to the command file, ready to share. From
-Terminal it's `./build-mac.sh`.
+```
+sudo apt install g++-mingw-w64-x86-64-posix cmake ninja-build pkg-config git zip
+scripts/build-windows.sh        # -> dist/fpvDESK-windows-x64.zip
+```
 
-**Adapter tests.command** runs short stream tests with fpvDROID's command-line receiver and writes
-`~/fpvDESK/diag.log`. It's useful when you report a problem.
+GitHub builds both on every release: **Actions** → **Build fpvDESK** → **Run workflow**, with a version such as
+`v0.2.1` to publish it.
 
-## How it's put together
+### How it's put together
 
 - `CMakeLists.txt` builds fpvDROID's `native/dsp`, `native/radio` and wifi-sdr/devourer from the `fpvDROID/`
-  checkout, plus the window (`src/`, GLFW and Dear ImGui over OpenGL).
-- `fw/` holds the adapter's on-chip programs, prebuilt from wifi-sdr's MIPS sources (fpvDROID commit `cb757c2`), so
-  a Mac needs no MIPS toolchain.
-- `mac/libusb/` builds libusb from fpvDROID's copy. GLFW is built from source too, so the app depends on nothing
-  outside macOS.
-- `src/thread_placement_mac.cpp` replaces the radio's one Linux-only file. `src/adapter.cpp` switches the adapter to
-  USB 3 in a helper process, because on macOS letting go of the adapter as it drops off the bus can hang.
+  checkout (pinned in `build-mac.sh` and `scripts/build-windows.sh`), plus the window: `src/`, GLFW and Dear
+  ImGui over OpenGL.
+- `fw/` holds the adapter's on-chip programs, prebuilt from wifi-sdr's MIPS sources at that pin, so no MIPS
+  toolchain is needed.
+- `cmake/libusb/` builds libusb from fpvDROID's copy, on Windows with Play RX's RAW_IO patch
+  (`patches/libusb-0001-winusb-raw-io.patch`). GLFW is built from source too. The Mac app and the Windows `.exe`
+  need nothing outside the operating system.
+- fpvDROID's `thread_placement.cpp` is Linux-first. The build makes a copy whose two Linux-only calls go to
+  `src/fpvdesk_port.h` (QoS classes on a Mac, thread priorities on Windows).
+- The chip's in-place stall fix (fpvDROID's `WSDR_WEDGE_US`, armed only on Android there) is on from the start
+  here. On a MacBook Air it took the stream from a few blocks at a time to full rate.
+- The fonts (Bebas Neue, Barlow Condensed) and the HDZero OSD font are built into the program
+  (`cmake/embed.cmake`).
 
 ## License
 
 GPL-2.0 ([LICENSE](LICENSE)), as fpvDROID and wifi-sdr are. Dear ImGui and nlohmann/json are MIT. The HDZero OSD
-font is the HDZero goggles' (MIT).
+font (`assets/BTFL_000.bmp`) is from [hdzero-goggle](https://github.com/hd-zero/hdzero-goggle) (MIT). Bebas Neue
+and Barlow Condensed are under the SIL Open Font License (`assets/fonts/`).

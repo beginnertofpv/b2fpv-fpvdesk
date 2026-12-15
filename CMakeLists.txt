@@ -31,6 +31,10 @@ endforeach()
 foreach(opt JAGUAR2_8822B JAGUAR3_8822C JAGUAR3_8822E)
   set(DEVOURER_${opt} ON CACHE BOOL "" FORCE)
 endforeach()
+# libusb's folder for every target (devourer links it by name)
+find_package(PkgConfig REQUIRED)
+pkg_check_modules(KP_LIBUSB REQUIRED libusb-1.0)
+link_directories(${KP_LIBUSB_LIBRARY_DIRS})
 add_subdirectory(${WSDR}/external/devourer devourer EXCLUDE_FROM_ALL)
 
 # ---- wifi-sdr's receive core, with the prebuilt on-chip programs (fw/) ----
@@ -43,7 +47,7 @@ target_link_libraries(wsdrcore PUBLIC devourer)
 
 # ---- fpvDROID's DSP, HDZero decoder and radio ----
 add_library(fpvdroid_dsp STATIC ${N}/dsp/video.cpp ${N}/dsp/acquire.cpp ${N}/dsp/burst_lock.cpp
-            ${N}/dsp/channel_filter.cpp ${N}/dsp/dc_restore.cpp ${N}/dsp/deinterlace.cpp ${N}/dsp/demod.cpp
+            ${N}/dsp/carrier_span.cpp ${N}/dsp/channel_filter.cpp ${N}/dsp/dc_restore.cpp ${N}/dsp/deinterlace.cpp ${N}/dsp/demod.cpp
             ${N}/dsp/field_rhythm.cpp ${N}/dsp/filter_colour.cpp ${N}/dsp/fold.cpp ${N}/dsp/line_draw.cpp
             ${N}/dsp/line_hold.cpp ${N}/dsp/line_separator.cpp ${N}/dsp/picture_filters.cpp ${N}/dsp/spectrum.cpp
             ${N}/dsp/step_grid.cpp ${N}/dsp/digital.cpp ${N}/dsp/wifi.cpp ${N}/dsp/sync_levels.cpp
@@ -52,17 +56,28 @@ target_include_directories(fpvdroid_dsp PUBLIC ${N}/dsp)
 target_compile_options(fpvdroid_dsp PRIVATE -O3 -ffast-math)
 add_library(hdz_dsp STATIC ${N}/dsp/hdz/tables.cpp ${N}/dsp/hdz/blocks.cpp ${N}/dsp/hdz/resample.cpp
             ${N}/dsp/hdz/fft.cpp ${N}/dsp/hdz/frontend.cpp ${N}/dsp/hdz/channel.cpp ${N}/dsp/hdz/datalink.cpp
-            ${N}/dsp/hdz/hdz.cpp ${N}/dsp/hdz/select.cpp)
+            ${N}/dsp/hdz/hdz.cpp ${N}/dsp/hdz/select.cpp ${N}/dsp/hdz/prefix.cpp
+            ${N}/dsp/hdz/doubt.cpp)
 target_include_directories(hdz_dsp PUBLIC ${N}/dsp/hdz)
 target_compile_options(hdz_dsp PRIVATE -O3 -ffast-math)
 
-if(APPLE)
-  set(KP_PLACEMENT ${CMAKE_CURRENT_SOURCE_DIR}/src/thread_placement_mac.cpp)
-else()
-  set(KP_PLACEMENT ${N}/radio/thread_placement.cpp)
+# thread_placement.cpp is fpvDROID's, Linux-first: a copy with its two Linux-only calls (a thread's nice level)
+# routed to src/fpvdesk_port.h, which does the same on macOS (QoS classes) and Windows (thread priorities)
+file(READ ${N}/radio/thread_placement.cpp KP_TP)
+string(REPLACE "#include <sys/resource.h>" "" KP_TP "${KP_TP}")
+string(REPLACE "#include \"log.h\"" "#include \"log.h\"\n#include \"fpvdesk_port.h\"" KP_TP "${KP_TP}")
+string(REPLACE "const int tid = static_cast<int>(gettid());\n  const int rc = setpriority(PRIO_PROCESS, tid, -10);"
+               "const int tid = 0;\n  const int rc = fpvdesk_thread_priority(true);" KP_TP "${KP_TP}")
+string(REPLACE "const int tid = static_cast<int>(gettid());\n  const int rc = setpriority(PRIO_PROCESS, tid, 10);"
+               "const int tid = 0;\n  const int rc = fpvdesk_thread_priority(false);" KP_TP "${KP_TP}")
+if(KP_TP MATCHES "gettid|setpriority")
+  message(FATAL_ERROR "fpvDROID's thread_placement.cpp changed: update the replacements in CMakeLists.txt")
 endif()
+file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/thread_placement_port.cpp "${KP_TP}")
+set(KP_PLACEMENT ${CMAKE_CURRENT_BINARY_DIR}/thread_placement_port.cpp)
+set_source_files_properties(${KP_PLACEMENT} PROPERTIES INCLUDE_DIRECTORIES "${N}/radio;${CMAKE_CURRENT_SOURCE_DIR}/src")
 set(KP_RADIO_SOURCES ${N}/radio/radio.cpp ${N}/radio/radio_hdz.cpp ${N}/radio/radio_status.cpp
-    ${N}/radio/blind_spot_repair.cpp ${N}/radio/combine.cpp ${N}/radio/fallback_policy.cpp ${N}/radio/frame_gate.cpp
+    ${N}/radio/radio_watch.cpp ${N}/radio/analog_gain.cpp ${N}/radio/blind_spot_repair.cpp ${N}/radio/combine.cpp ${N}/radio/fallback_policy.cpp ${N}/radio/frame_gate.cpp
     ${N}/radio/gain_control.cpp ${N}/radio/hdz_scan.cpp ${N}/radio/hdz_watch.cpp ${N}/radio/osd_draw.cpp
     ${N}/radio/pilots.cpp ${N}/radio/recording.cpp ${N}/radio/scan.cpp ${N}/radio/steps.cpp ${N}/radio/sweep.cpp
     ${KP_PLACEMENT})
@@ -89,32 +104,58 @@ add_library(imgui STATIC ${IMGUI}/imgui.cpp ${IMGUI}/imgui_draw.cpp ${IMGUI}/img
 target_include_directories(imgui PUBLIC ${IMGUI})
 target_link_libraries(imgui PUBLIC ${KP_GLFW} OpenGL::GL)
 
+# the fonts (B2FPV's Bebas Neue and Barlow Condensed) and the HDZero OSD font, built into the program
+set(EMBEDDED ${CMAKE_CURRENT_BINARY_DIR}/embedded.cpp)
+set(EMBED_FILES "bebas=${CMAKE_CURRENT_SOURCE_DIR}/assets/fonts/BebasNeue-Regular.ttf"
+    "barlow=${CMAKE_CURRENT_SOURCE_DIR}/assets/fonts/BarlowCondensed-Medium.ttf"
+    "barlow_semibold=${CMAKE_CURRENT_SOURCE_DIR}/assets/fonts/BarlowCondensed-SemiBold.ttf"
+    "osd_font=${CMAKE_CURRENT_SOURCE_DIR}/assets/BTFL_000.bmp")
+set(EMBED_DEPS)
+foreach(f ${EMBED_FILES})
+  string(REGEX REPLACE "^[^=]*=" "" path "${f}")
+  list(APPEND EMBED_DEPS ${path})
+endforeach()
+string(REPLACE ";" "|" EMBED_ARG "${EMBED_FILES}")
+add_custom_command(OUTPUT ${EMBEDDED}
+  COMMAND ${CMAKE_COMMAND} -DOUT=${EMBEDDED} "-DFILES=${EMBED_ARG}" -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/embed.cmake
+  DEPENDS ${EMBED_DEPS} ${CMAKE_CURRENT_SOURCE_DIR}/cmake/embed.cmake VERBATIM)
+add_library(fpvdesk_embedded STATIC ${EMBEDDED})
+
+set(FPVDESK_VERSION 0.2.0)
 set(APP_SOURCES src/main.cpp src/adapter.cpp src/bmp.cpp src/settings.cpp)
 function(fpvdesk_app target)
   target_include_directories(${target} PRIVATE src third_party/json ${N}/radio)
-  target_link_libraries(${target} PRIVATE fpvdroid_dsp hdz_dsp wsdrcore imgui Threads::Threads)
+  target_link_libraries(${target} PRIVATE fpvdroid_dsp hdz_dsp wsdrcore imgui fpvdesk_embedded Threads::Threads)
   target_compile_options(${target} PRIVATE -O2 -Wall)
-  target_compile_definitions(${target} PRIVATE
-    FPVDESK_FONT="${FPVDROID_DIR}/android/app/src/main/assets/osd/BTFL_000.bmp")
+  target_compile_definitions(${target} PRIVATE FPVDESK_VERSION="${FPVDESK_VERSION}")
+  fpvdesk_system_libs(${target})
+endfunction()
+# what libusb and the window need from the system
+function(fpvdesk_system_libs target)
   if(APPLE)
     target_link_libraries(${target} PRIVATE "-framework Cocoa" "-framework IOKit" "-framework CoreFoundation"
                           "-framework Security" objc)
+  elseif(WIN32)
+    # one .exe: the C++ runtime and winpthreads linked in, no DLLs beside it
+    target_link_libraries(${target} PRIVATE -static setupapi ole32 winmm)
   endif()
 endfunction()
 
 if(APPLE)
   set(MACOSX_BUNDLE_BUNDLE_NAME fpvDESK)
-  set(MACOSX_BUNDLE_GUI_IDENTIFIER com.fpvdesk.app)
-  set(MACOSX_BUNDLE_SHORT_VERSION_STRING 0.1.0)
+  set(MACOSX_BUNDLE_GUI_IDENTIFIER com.b2fpv.fpvdesk)
+  set(MACOSX_BUNDLE_SHORT_VERSION_STRING ${FPVDESK_VERSION})
   set(MACOSX_BUNDLE_ICON_FILE fpvdesk.icns)
   set(ICON ${CMAKE_CURRENT_SOURCE_DIR}/mac/fpvdesk.icns)
   set_source_files_properties(${ICON} PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
-  # the HDZero OSD font travels inside the app
-  set(FONT ${FPVDROID_DIR}/android/app/src/main/assets/osd/BTFL_000.bmp)
-  set_source_files_properties(${FONT} PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
-  add_executable(fpvdesk MACOSX_BUNDLE ${APP_SOURCES} ${KP_RADIO_SOURCES} ${ICON} ${FONT})
+  add_executable(fpvdesk MACOSX_BUNDLE ${APP_SOURCES} ${KP_RADIO_SOURCES} ${ICON})
   set_target_properties(fpvdesk PROPERTIES OUTPUT_NAME fpvDESK
     MACOSX_BUNDLE_INFO_PLIST ${CMAKE_CURRENT_SOURCE_DIR}/mac/Info.plist.in)
+elseif(WIN32)
+  # the icon and the version Windows shows in the file's Properties
+  configure_file(${CMAKE_CURRENT_SOURCE_DIR}/win/fpvdesk.rc.in ${CMAKE_CURRENT_BINARY_DIR}/fpvdesk.rc @ONLY)
+  add_executable(fpvdesk WIN32 ${APP_SOURCES} ${KP_RADIO_SOURCES} ${CMAKE_CURRENT_BINARY_DIR}/fpvdesk.rc)
+  set_target_properties(fpvdesk PROPERTIES OUTPUT_NAME fpvDESK)
 else()
   add_executable(fpvdesk ${APP_SOURCES} ${KP_RADIO_SOURCES})
 endif()
@@ -124,8 +165,9 @@ fpvdesk_app(fpvdesk)
 add_executable(fpvdesk_live ${N}/tools/kp_live.cpp ${KP_RADIO_SOURCES})
 target_include_directories(fpvdesk_live PRIVATE ${N}/radio)
 target_link_libraries(fpvdesk_live PRIVATE fpvdroid_dsp hdz_dsp wsdrcore Threads::Threads)
-if(APPLE)
-  target_link_libraries(fpvdesk_live PRIVATE "-framework IOKit" "-framework CoreFoundation" "-framework Security" objc)
+fpvdesk_system_libs(fpvdesk_live)
+if(WIN32)
+  target_compile_definitions(fpvdesk_live PRIVATE SIGPIPE=13)  # Windows has no SIGPIPE; kp_live only ignores it
 endif()
 
 if(FPVDESK_SIM)
