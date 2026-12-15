@@ -15,26 +15,33 @@ Made by [Beginner to FPV](https://b2fpv.com). The receiver inside, the bit that 
 > promise you a picture on yours. Try it and [open an issue](../../issues) with which computer you have and
 > whether you got a picture. Attach `fpvdesk.log` (Radio tab → *Open the log folder*).
 
-## Download
+## Get it
 
-Grab the zip for your computer from **[Releases](../../releases)**.
+The apps are under **[Releases](../../releases)**. The web version runs right in your browser:
+**[beginnertofpv.github.io/b2fpv-fpvdesk](https://beginnertofpv.github.io/b2fpv-fpvdesk/)**.
 
-| | Mac | Windows |
-|---|---|---|
-| File | `fpvDESK-mac.zip` | `fpvDESK-windows-x64.zip` |
-| Runs on | macOS 12+, Apple Silicon or Intel | Windows 10 / 11, 64-bit |
-| Install | Unzip, drag **fpvDESK** into Applications | Unzip, run **fpvDESK.exe** |
-| First launch | macOS blocks it: System Settings → Privacy & Security → **Open Anyway** | "Unknown publisher": **More info** → **Run anyway** |
-| One-time setup | none | give the adapter the WinUSB driver ([below](#windows-first-time-only)) |
+| | Mac | Windows | Web |
+|---|---|---|---|
+| What | `fpvDESK-mac.zip` | `fpvDESK-windows-x64.zip` | [open it](https://beginnertofpv.github.io/b2fpv-fpvdesk/) |
+| Runs on | macOS 12+, Apple Silicon or Intel | Windows 10 / 11, 64-bit | Chrome or Edge on a computer |
+| Video | Analog + HDZero | Analog + HDZero | Analog only |
+| Install | Unzip, drag **fpvDESK** into Applications | Unzip, run **fpvDESK.exe** | nothing |
+| First launch | macOS blocks it: System Settings → Privacy & Security → **Open Anyway** | "Unknown publisher": **More info** → **Run anyway** | click **Connect**, pick the adapter |
+| One-time setup | none | WinUSB driver ([below](#windows-first-time-only)) | on Windows, the same WinUSB driver |
+
+Why no HDZero on the web? HDZero needs the adapter's full 40 MS/s, and a browser can't pull that much over USB.
 
 Neither one is signed with a paid Apple or Microsoft certificate yet, hence the warnings.
 
 ## What you need
 
-- An **RTL8812BU** USB 3 Wi-Fi adapter: TP-Link Archer T4U v3, Comfast, Cudy AC1300 (USB ID `2357:0115` or
-  `0bda:b812`). The RTL8812**AU** (T4U v1/v2) and Wi-Fi 6 adapters **don't** work.
-- A **USB 3** port. USB 2 doesn't have the speed for video. On a Mac with only USB-C, use a decent USB-C to
-  USB-A adapter or a powered USB 3 hub.
+- An **RTL8812BU** USB 3 Wi-Fi adapter, about $20. Ones that work: the TP-Link Archer T4U v3 (USB ID
+  `2357:0115`) and adapters with Realtek's own ID `0bda:b812` (Comfast, Cudy). The Archer T3U and T3U Plus
+  should work too (`2357:012d`, `2357:0138`) but haven't been tried. The RTL8812**AU** (T4U v1/v2) and Wi-Fi 6
+  adapters **don't** work.
+- A **USB 3** port, straight into the computer if you can. USB 2 doesn't have the speed for video, and some hubs
+  only do USB 2. On a Mac with only USB-C, a plain USB-C to USB-A adapter is fine.
+- Something to watch: a quad or any 5.8 GHz video transmitter, analog or HDZero. For HDZero that's an HDZero VTX.
 
 ## Windows: first time only
 
@@ -48,6 +55,17 @@ Windows treats the adapter as a Wi-Fi card. fpvDESK needs it on the generic WinU
 
 It then stops working as Wi-Fi on that PC. To undo it: Device Manager → the adapter → Uninstall device (tick
 "delete the driver"), and replug.
+
+## Your first picture
+
+1. **Plug in the adapter** (USB 3, straight into the computer).
+2. **Windows only, once:** give it the WinUSB driver ([below](#windows-first-time-only)). Macs need nothing.
+3. **Open fpvDESK** (or the web version, then click **Connect**). Give it a few seconds: it switches the adapter
+   to USB 3 and starts the radio.
+4. **Power up your quad** (or any video transmitter) somewhere near the computer.
+5. **Hit Scan** (or press **S**). It checks every analog channel, then HDZero's, and jumps to what it finds.
+   Already know your channel? Just click it.
+6. **Not finding it?** Open the **Spectrum** tab. Your VTX shows up as a tall spike: click it to watch it.
 
 ## Using it
 
@@ -75,8 +93,12 @@ It then stops working as Wi-Fi on that PC. To undo it: Device Manager → the ad
 ## When something's off
 
 - **"The adapter is on USB 2"**: video needs USB 3. Try another port, cable or hub, then unplug and replug.
-- **"Could not start the adapter"** on Windows: it doesn't have the WinUSB driver yet (above).
+- **"Could not start the adapter"** on Windows: it doesn't have the WinUSB driver yet (above), or Zadig put it on
+  the wrong device. Open Zadig again and check that the adapter's USB ID shows **WinUSB**, then replug it.
 - **No picture**: hit Scan, or check the Spectrum tab to see if anything is actually transmitting there.
+- **The picture rolls, tears or breaks up**: try another USB 3 port, close heavy programs (games, video
+  editors), and don't park the quad right on top of the adapter: a VTX inches away can swamp it. A few feet is
+  plenty.
 - **DJI and Walksnail** show up on the spectrum but can't be decoded, and neither can fpvDROID.
 - The log and settings live in `~/Library/Application Support/fpvDESK` (Mac) or `%APPDATA%\B2FPV\fpvDESK`
   (Windows).
@@ -96,7 +118,11 @@ sudo apt install g++-mingw-w64-x86-64-posix cmake ninja-build pkg-config git zip
 scripts/build-windows.sh        # -> dist/fpvDESK-windows-x64.zip
 ```
 
-GitHub builds both on every release: **Actions** → **Build fpvDESK** → **Run workflow**, with a version such as
+**Web**: `scripts/build-web.sh` (needs Emscripten 4.0.12 and `binutils-mipsel-linux-gnu`) builds fpvDROID's
+browser receiver and gives it the B2FPV look (`scripts/brand_web.py`, `web/b2fpv.css`) in `dist/web`. GitHub
+builds it and puts it on GitHub Pages whenever the web parts change (**Actions** → **Web version**).
+
+GitHub builds both apps on every release: **Actions** → **Build fpvDESK** → **Run workflow**, with a version such as
 `v0.2.1` to publish it.
 
 ### How it's put together

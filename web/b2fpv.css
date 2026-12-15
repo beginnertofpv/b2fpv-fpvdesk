@@ -1,0 +1,41 @@
+/* fpvDESK Web: B2FPV's look over fpvDROID's web receiver (loaded after its style.css). Dark, racing, red. */
+@font-face { font-family: "Barlow Condensed"; font-weight: 500; src: url(fonts/BarlowCondensed-Medium.ttf); }
+@font-face { font-family: "Barlow Condensed"; font-weight: 600; src: url(fonts/BarlowCondensed-SemiBold.ttf); }
+@font-face { font-family: "Bebas Neue"; src: url(fonts/BebasNeue-Regular.ttf); }
+
+:root {
+  --text: #f0f0f2;
+  --dim: #8d8d95;
+  --glass: rgba(10, 10, 12, 0.8);
+  --line: rgba(255, 255, 255, 0.1);
+  --panel: #0e0e10;
+  --accent: #e03a2f;
+  --good: #40c86e;
+  --mid: #f0b428;
+  --bad: #eb463c;
+  font: 500 15px/1.45 "Barlow Condensed", system-ui, sans-serif;
+}
+code { font-size: 13px; }
+
+#card { width: min(460px, calc(100vw - 32px)); padding: 26px 26px 20px; border-top: 3px solid var(--accent); }
+#card h1 { font: 400 40px/1 "Bebas Neue", sans-serif; letter-spacing: 0.03em; margin: 0 0 6px; }
+#card h1 .b2 { color: var(--accent); }
+#card .lead { font-size: 17px; }
+#card .links { margin: 12px 0 0; font-size: 14px; }
+#card .links a { color: var(--text); text-decoration: none; border-bottom: 1px solid var(--accent); }
+#card .links a:hover { color: var(--accent); }
+#card .links .dot { color: var(--dim); margin: 0 8px; }
+#card .credit { margin: 10px 0 0; font-size: 12px; color: var(--dim); }
+#card .credit a { color: var(--dim); }
+
+button.primary { background: var(--accent); color: #fff; border-radius: 4px; font: 600 16px "Barlow Condensed", sans-serif;
+  letter-spacing: 0.04em; text-transform: uppercase; padding: 8px 22px; }
+button.primary:hover { background: #f0503f; }
+.panel, .dialog { border-radius: 6px; }
+.dialog-head { font: 400 22px "Bebas Neue", sans-serif; letter-spacing: 0.04em; }
+.section-head h2 { font: 400 17px "Bebas Neue", sans-serif; letter-spacing: 0.06em; color: var(--dim); }
+.progress div { background: rgba(224, 58, 47, 0.45); }
+#pilots .row.on { background: rgba(224, 58, 47, 0.22); }
+#osd .ch { color: var(--accent); }
+#nopic { font: 400 22px "Bebas Neue", sans-serif; letter-spacing: 0.06em; color: var(--dim); }
+a { color: var(--accent); }

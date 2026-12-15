@@ -1,0 +1,43 @@
+# Builds fpvDESK Web (scripts/build-web.sh) and publishes it on GitHub Pages:
+# https://beginnertofpv.github.io/b2fpv-fpvdesk/  (runs on every change to the web parts, or from the Actions tab)
+name: Web version
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["web/**", "scripts/build-web.sh", "scripts/brand_web.py", "assets/**", ".github/workflows/web.yml"]
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: pages
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tools
+        run: sudo apt-get update -q && sudo apt-get install -y -q binutils-mipsel-linux-gnu ninja-build xxd
+      - name: Emscripten 4.0.12
+        run: |
+          git clone -q --depth 1 https://github.com/emscripten-core/emsdk "$HOME/emsdk"
+          "$HOME/emsdk/emsdk" install 4.0.12 >/dev/null
+          "$HOME/emsdk/emsdk" activate 4.0.12 >/dev/null
+      - name: Build
+        run: |
+          source "$HOME/emsdk/emsdk_env.sh" >/dev/null
+          scripts/build-web.sh
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist/web
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
