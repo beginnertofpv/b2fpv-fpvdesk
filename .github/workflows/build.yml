@@ -9,12 +9,17 @@ on:
         description: "Release version to publish (e.g. v0.2.1); empty = build only"
         required: false
         default: ""
+      skip_mac:
+        description: "Skip the Mac build (when GitHub has no Mac free); the release then reuses the last Mac zip"
+        type: boolean
+        default: false
   push:
     tags: ["v*"]
 permissions:
   contents: write
 jobs:
   mac:
+    if: ${{ !inputs.skip_mac }}
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
@@ -38,12 +43,17 @@ jobs:
           path: dist/fpvDESK-windows-x64.zip
   release:
     needs: [mac, windows]
-    if: startsWith(github.ref, 'refs/tags/') || inputs.version != ''
+    if: always() && needs.windows.result == 'success' && (startsWith(github.ref, 'refs/tags/') || inputs.version != '')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
         with:
           merge-multiple: true
+      - name: No new Mac build? Reuse the last released Mac zip, so the Mac download link keeps working
+        if: needs.mac.result != 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download -R "${{ github.repository }}" -p fpvDESK-mac.zip
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ inputs.version || github.ref_name }}
