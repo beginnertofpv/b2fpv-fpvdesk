@@ -11,9 +11,10 @@ Made by [Beginner to FPV](https://b2fpv.com). The receiver inside, the bit that 
 [fpvDROID](https://github.com/Auburn/fpvDROID) by Auburn, unchanged. Windows USB fixes come from
 [Play RX](https://github.com/scerstt/PlayRX).
 
-> **Test version.** It runs, finds the adapter and receives. It hasn't been tested on enough computers yet to
-> promise you a picture on yours. Try it and [open an issue](../../issues) with which computer you have and
-> whether you got a picture. Attach `fpvdesk.log` (Radio tab → *Open the log folder*).
+> **Early days.** Tested so far: a MacBook Air (Apple Silicon) with an RTL8812BU adapter, solid analog colour
+> at 60 fields a second with no dropouts. Windows and the web version build fine but haven't had many testers
+> yet. Try it and [open an issue](../../issues) with which computer you have and whether you got a picture.
+> Attach `fpvdesk.log` (Radio tab → *Open the log folder*).
 
 ## Get it
 
@@ -92,6 +93,9 @@ It then stops working as Wi-Fi on that PC. To undo it: Device Manager → the ad
 
 ## When something's off
 
+- **No picture, or "Starting..." over and over** (the log says *stream keeps failing* or *banks lost in a
+  row*): **try the computer's other USB port**. Ports aren't all equal: on the MacBook Air we tested, one USB-C
+  port drops the stream instantly and the other runs perfectly.
 - **"The adapter is on USB 2"**: video needs USB 3. Try another port, cable or hub, then unplug and replug.
 - **"Could not start the adapter"** on Windows: it doesn't have the WinUSB driver yet (above), or Zadig put it on
   the wrong device. Open Zadig again and check that the adapter's USB ID shows **WinUSB**, then replug it.

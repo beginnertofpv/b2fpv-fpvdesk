@@ -34,6 +34,8 @@ Left / Right: channel                Up / Down: band
 S: scan                              O: HDZero OSD on/off     I: status pill on/off
 
 IF SOMETHING IS WRONG
+- No picture, or it keeps restarting: try another USB 3 port. Ports aren't all equal; some
+  drop the adapter's stream and the one next to it works fine.
 - "Could not start the adapter": it probably doesn't have the WinUSB driver yet (see above).
 - "The adapter is on USB 2": move it to a blue USB 3 port on the PC itself, then unplug and replug it.
 - Settings and the log are in %APPDATA%\B2FPV\fpvDESK (Radio tab -> Open the log folder).
