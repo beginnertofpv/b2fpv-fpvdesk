@@ -10,7 +10,7 @@ on:
         required: false
         default: ""
       skip_mac:
-        description: "Skip the Mac build (when GitHub has no Mac free); the release then reuses the last Mac zip"
+        description: "Skip the Mac build (when GitHub has no Mac free); the release then has Windows only"
         type: boolean
         default: false
   push:
@@ -49,11 +49,6 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           merge-multiple: true
-      - name: No new Mac build? Reuse the last released Mac zip, so the Mac download link keeps working
-        if: needs.mac.result != 'success'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh release download -R "${{ github.repository }}" -p fpvDESK-mac.zip
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ inputs.version || github.ref_name }}
