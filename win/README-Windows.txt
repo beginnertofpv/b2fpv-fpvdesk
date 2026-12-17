@@ -1,7 +1,7 @@
 fpvDESK for Windows - by B2FPV (Beginner to FPV)
 =================================================
 
-Watch analog and HDZero FPV video on your PC with a cheap RTL8812BU USB Wi-Fi adapter.
+Watch analog FPV video on your PC with a cheap RTL8812BU USB Wi-Fi adapter.
 Project page: https://github.com/beginnertofpv/b2fpv-fpvdesk
 
 WHAT YOU NEED
@@ -30,8 +30,8 @@ and starts. On the first run it scans for video by itself.
 KEYS
 Tab or M: hide or show the panel     F / Esc: full screen on / off
 Left / Right: channel                Up / Down: band
-1-8: channel of the band             H: analog / HDZero
-S: scan                              O: HDZero OSD on/off     I: status pill on/off
+1-8: channel of the band             S: scan
+I: status pill on/off
 
 IF SOMETHING IS WRONG
 - No picture, or it keeps restarting: try another USB 3 port. Ports aren't all equal; some

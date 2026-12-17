@@ -1,4 +1,5 @@
-# fpvDESK: fpvDROID's receiver (analog + HDZero over an RTL8812BU Wi-Fi adapter) as a desktop app for macOS.
+# fpvDESK: fpvDROID's analog receiver (over an RTL8812BU Wi-Fi adapter) as a desktop app. No HDZero: the build
+# leaves out fpvDROID's HDZero decoder (dsp/hdz, radio_hdz/hdz_watch/hdz_scan); src/no_hdzero.cpp stands in.
 # The radio and the decoders are fpvDROID's own sources (FPVDROID_DIR, fetched by build-mac.sh at a pinned commit);
 # this project adds the window (GLFW + Dear ImGui over OpenGL 3.2), the adapter's USB 3 switch, and a macOS version
 # of the one Linux-only radio file. The firmware the adapter runs (MIPS) is prebuilt in fw/, so no MIPS toolchain is
@@ -45,7 +46,7 @@ target_include_directories(wsdrcore PUBLIC ${WSDR}/src ${WSDR}/external/devourer
                            ${CMAKE_CURRENT_SOURCE_DIR}/fw)
 target_link_libraries(wsdrcore PUBLIC devourer)
 
-# ---- fpvDROID's DSP, HDZero decoder and radio ----
+# ---- fpvDROID's DSP and radio (analog; HDZero's headers only) ----
 add_library(fpvdroid_dsp STATIC ${N}/dsp/video.cpp ${N}/dsp/acquire.cpp ${N}/dsp/burst_lock.cpp
             ${N}/dsp/carrier_span.cpp ${N}/dsp/channel_filter.cpp ${N}/dsp/dc_restore.cpp ${N}/dsp/deinterlace.cpp ${N}/dsp/demod.cpp
             ${N}/dsp/field_rhythm.cpp ${N}/dsp/filter_colour.cpp ${N}/dsp/fold.cpp ${N}/dsp/line_draw.cpp
@@ -54,12 +55,9 @@ add_library(fpvdroid_dsp STATIC ${N}/dsp/video.cpp ${N}/dsp/acquire.cpp ${N}/dsp
             ${N}/dsp/vert_sync.cpp ${N}/dsp/log.cpp)
 target_include_directories(fpvdroid_dsp PUBLIC ${N}/dsp)
 target_compile_options(fpvdroid_dsp PRIVATE -O3 -ffast-math)
-add_library(hdz_dsp STATIC ${N}/dsp/hdz/tables.cpp ${N}/dsp/hdz/blocks.cpp ${N}/dsp/hdz/resample.cpp
-            ${N}/dsp/hdz/fft.cpp ${N}/dsp/hdz/frontend.cpp ${N}/dsp/hdz/channel.cpp ${N}/dsp/hdz/datalink.cpp
-            ${N}/dsp/hdz/hdz.cpp ${N}/dsp/hdz/select.cpp ${N}/dsp/hdz/prefix.cpp
-            ${N}/dsp/hdz/doubt.cpp)
-target_include_directories(hdz_dsp PUBLIC ${N}/dsp/hdz)
-target_compile_options(hdz_dsp PRIVATE -O3 -ffast-math)
+
+add_library(hdz_headers INTERFACE)
+target_include_directories(hdz_headers INTERFACE ${N}/dsp/hdz)
 
 # thread_placement.cpp is fpvDROID's, Linux-first: a copy with its two Linux-only calls (a thread's nice level)
 # routed to src/fpvdesk_port.h, which does the same on macOS (QoS classes) and Windows (thread priorities)
@@ -76,11 +74,11 @@ endif()
 file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/thread_placement_port.cpp "${KP_TP}")
 set(KP_PLACEMENT ${CMAKE_CURRENT_BINARY_DIR}/thread_placement_port.cpp)
 set_source_files_properties(${KP_PLACEMENT} PROPERTIES INCLUDE_DIRECTORIES "${N}/radio;${CMAKE_CURRENT_SOURCE_DIR}/src")
-set(KP_RADIO_SOURCES ${N}/radio/radio.cpp ${N}/radio/radio_hdz.cpp ${N}/radio/radio_status.cpp
+set(KP_RADIO_SOURCES ${N}/radio/radio.cpp ${N}/radio/radio_status.cpp
     ${N}/radio/radio_watch.cpp ${N}/radio/analog_gain.cpp ${N}/radio/blind_spot_repair.cpp ${N}/radio/combine.cpp ${N}/radio/fallback_policy.cpp ${N}/radio/frame_gate.cpp
-    ${N}/radio/gain_control.cpp ${N}/radio/hdz_scan.cpp ${N}/radio/hdz_watch.cpp ${N}/radio/osd_draw.cpp
+    ${N}/radio/gain_control.cpp
     ${N}/radio/pilots.cpp ${N}/radio/recording.cpp ${N}/radio/scan.cpp ${N}/radio/steps.cpp ${N}/radio/sweep.cpp
-    ${KP_PLACEMENT})
+    ${KP_PLACEMENT} ${CMAKE_CURRENT_SOURCE_DIR}/src/no_hdzero.cpp)
 find_package(Threads REQUIRED)
 
 # ---- the window: GLFW + Dear ImGui ----
@@ -104,12 +102,11 @@ add_library(imgui STATIC ${IMGUI}/imgui.cpp ${IMGUI}/imgui_draw.cpp ${IMGUI}/img
 target_include_directories(imgui PUBLIC ${IMGUI})
 target_link_libraries(imgui PUBLIC ${KP_GLFW} OpenGL::GL)
 
-# the fonts (B2FPV's Bebas Neue and Barlow Condensed) and the HDZero OSD font, built into the program
+# the fonts (B2FPV's Bebas Neue and Barlow Condensed), built into the program
 set(EMBEDDED ${CMAKE_CURRENT_BINARY_DIR}/embedded.cpp)
 set(EMBED_FILES "bebas=${CMAKE_CURRENT_SOURCE_DIR}/assets/fonts/BebasNeue-Regular.ttf"
     "barlow=${CMAKE_CURRENT_SOURCE_DIR}/assets/fonts/BarlowCondensed-Medium.ttf"
-    "barlow_semibold=${CMAKE_CURRENT_SOURCE_DIR}/assets/fonts/BarlowCondensed-SemiBold.ttf"
-    "osd_font=${CMAKE_CURRENT_SOURCE_DIR}/assets/BTFL_000.bmp")
+    "barlow_semibold=${CMAKE_CURRENT_SOURCE_DIR}/assets/fonts/BarlowCondensed-SemiBold.ttf")
 set(EMBED_DEPS)
 foreach(f ${EMBED_FILES})
   string(REGEX REPLACE "^[^=]*=" "" path "${f}")
@@ -121,11 +118,11 @@ add_custom_command(OUTPUT ${EMBEDDED}
   DEPENDS ${EMBED_DEPS} ${CMAKE_CURRENT_SOURCE_DIR}/cmake/embed.cmake VERBATIM)
 add_library(fpvdesk_embedded STATIC ${EMBEDDED})
 
-set(FPVDESK_VERSION 0.2.0)
+set(FPVDESK_VERSION 0.3.0)
 set(APP_SOURCES src/main.cpp src/adapter.cpp src/bmp.cpp src/settings.cpp)
 function(fpvdesk_app target)
   target_include_directories(${target} PRIVATE src third_party/json ${N}/radio)
-  target_link_libraries(${target} PRIVATE fpvdroid_dsp hdz_dsp wsdrcore imgui fpvdesk_embedded Threads::Threads)
+  target_link_libraries(${target} PRIVATE fpvdroid_dsp hdz_headers wsdrcore imgui fpvdesk_embedded Threads::Threads)
   target_compile_options(${target} PRIVATE -O2 -Wall)
   target_compile_definitions(${target} PRIVATE FPVDESK_VERSION="${FPVDESK_VERSION}")
   fpvdesk_system_libs(${target})
@@ -164,7 +161,7 @@ fpvdesk_app(fpvdesk)
 # fpvDROID's command-line receiver (kp_live), for testing an adapter on this computer: --test, --scan, --watch
 add_executable(fpvdesk_live ${N}/tools/kp_live.cpp ${KP_RADIO_SOURCES})
 target_include_directories(fpvdesk_live PRIVATE ${N}/radio)
-target_link_libraries(fpvdesk_live PRIVATE fpvdroid_dsp hdz_dsp wsdrcore Threads::Threads)
+target_link_libraries(fpvdesk_live PRIVATE fpvdroid_dsp hdz_headers wsdrcore Threads::Threads)
 fpvdesk_system_libs(fpvdesk_live)
 if(WIN32)
   target_compile_definitions(fpvdesk_live PRIVATE SIGPIPE=13)  # Windows has no SIGPIPE; kp_live only ignores it

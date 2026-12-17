@@ -40,7 +40,7 @@ edit("index.html", [
      "then click Connect."),
     ('<a href="#" id="guide-link">First time on Windows?</a></p>\n  </div>',
      '<a href="#" id="guide-link">First time on Windows?</a></p>\n'
-     '    <p class="links"><a href="' + RELEASES + '" target="_blank" rel="noopener">HDZero? Get the desktop app</a>'
+     '    <p class="links"><a href="' + RELEASES + '" target="_blank" rel="noopener">Get the desktop app</a>'
      '<span class="dot">/</span><a href="https://b2fpv.com" target="_blank" rel="noopener">b2fpv.com</a></p>\n'
      '    <p class="credit">The receiver is <a href="https://github.com/Auburn/fpvDROID" target="_blank" '
      'rel="noopener">fpvDROID</a>\'s. GPL-2.0, <a href="' + PROJECT + '" target="_blank" rel="noopener">source</a>.</p>\n'

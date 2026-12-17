@@ -3,12 +3,13 @@
 # fpvDESK by B2FPV
 
 **Watch your FPV video on your computer. No goggles, no video receiver.** Plug a cheap RTL8812BU USB Wi-Fi
-adapter into a Mac or a Windows PC and fpvDESK turns it into a 5.8 GHz receiver for **analog** (NTSC/PAL, in
-colour) and **HDZero** (with the OSD). It has a channel scanner and a spectrum analyser that shows what's on
+adapter into a Mac or a Windows PC and fpvDESK turns it into a 5.8 GHz receiver for **analog** video (NTSC/PAL, in
+colour). It has a channel scanner and a spectrum analyser that shows what's on
 the air.
 
 Made by [Beginner to FPV](https://b2fpv.com). Quick-start page on our site: **[b2fpv.com/pages/fpvdesk](https://b2fpv.com/pages/fpvdesk)**. The receiver inside, the bit that does the actual radio magic, is
-[fpvDROID](https://github.com/Auburn/fpvDROID) by Auburn, unchanged. Windows USB fixes come from
+[fpvDROID](https://github.com/Auburn/fpvDROID) by Auburn, its analog half. fpvDESK is **analog only**: HDZero is
+not in it. Windows USB fixes come from
 [Play RX](https://github.com/scerstt/PlayRX).
 
 > **Early days.** Tested so far: a MacBook Air (Apple Silicon) with an RTL8812BU adapter, solid analog colour
@@ -25,12 +26,10 @@ The apps are under **[Releases](../../releases)**. The web version runs right in
 |---|---|---|---|
 | What | `fpvDESK-mac.zip` | `fpvDESK-windows-x64.zip` | [open it](https://beginnertofpv.github.io/b2fpv-fpvdesk/) |
 | Runs on | macOS 12+, Apple Silicon or Intel | Windows 10 / 11, 64-bit | Chrome or Edge on a computer |
-| Video | Analog + HDZero | Analog + HDZero | Analog only |
+| Video | Analog | Analog | Analog |
 | Install | Unzip, drag **fpvDESK** into Applications | Unzip, run **fpvDESK.exe** | nothing |
 | First launch | macOS blocks it: System Settings → Privacy & Security → **Open Anyway** | "Unknown publisher": **More info** → **Run anyway** | click **Connect**, pick the adapter |
 | One-time setup | none | WinUSB driver ([below](#windows-first-time-only)) | on Windows, the same WinUSB driver |
-
-Why no HDZero on the web? HDZero needs the adapter's full 40 MS/s, and a browser can't pull that much over USB.
 
 Neither one is signed with a paid Apple or Microsoft certificate yet, hence the warnings.
 
@@ -42,7 +41,8 @@ Neither one is signed with a paid Apple or Microsoft certificate yet, hence the 
   adapters **don't** work.
 - A **USB 3** port, straight into the computer if you can. USB 2 doesn't have the speed for video, and some hubs
   only do USB 2. On a Mac with only USB-C, a plain USB-C to USB-A adapter is fine.
-- Something to watch: a quad or any 5.8 GHz video transmitter, analog or HDZero. For HDZero that's an HDZero VTX.
+- Something to watch: a quad or any 5.8 GHz **analog** video transmitter. Digital systems (HDZero, DJI, Walksnail)
+  show up on the spectrum but can't be watched.
 
 ## Windows: first time only
 
@@ -64,7 +64,7 @@ It then stops working as Wi-Fi on that PC. To undo it: Device Manager → the ad
 3. **Open fpvDESK** (or the web version, then click **Connect**). Give it a few seconds: it switches the adapter
    to USB 3 and starts the radio.
 4. **Power up your quad** (or any video transmitter) somewhere near the computer.
-5. **Hit Scan** (or press **S**). It checks every analog channel, then HDZero's, and jumps to what it finds.
+5. **Hit Scan** (or press **S**). It checks every analog channel and jumps to what it finds.
    Already know your channel? Just click it.
 6. **Not finding it?** Open the **Spectrum** tab. Your VTX shows up as a tall spike: click it to watch it.
 
@@ -72,11 +72,11 @@ It then stops working as Wi-Fi on that PC. To undo it: Device Manager → the ad
 
 1. Plug in the adapter and open fpvDESK. It switches the adapter to USB 3 and starts the radio, which takes a few
    seconds. The line under **B2FPV FPVDESK** tells you what's going on.
-2. **Channel**: pick Analog or HDZero, a band and a channel, or hit **Scan**. On the very first run it scans by
+2. **Channel**: pick a band and a channel, or hit **Scan**. On the very first run it scans by
    itself.
-3. **Spectrum**: a live sweep of the band, with DJI, HDZero and Wi-Fi labelled. Click an analog or HDZero signal
-   to watch it.
-4. **Picture**: 4:3 or 16:9, Fit / Stretch / Crop, size, comb filter, smooth lines, low latency, HDZero OSD.
+3. **Spectrum**: a live sweep of the band, with DJI, HDZero and Wi-Fi labelled. Click an analog signal to
+   watch it.
+4. **Picture**: 4:3 or 16:9, Fit / Stretch / Crop, size, comb filter, smooth lines, low latency.
 5. **Radio**: gain, one antenna or both, tuning options, the adapter's state and the log folder.
 
 | Key | What it does |
@@ -86,9 +86,7 @@ It then stops working as Wi-Fi on that PC. To undo it: Device Manager → the ad
 | Left / Right | Previous / next channel |
 | Up / Down | Previous / next band |
 | 1-8 | Channel 1-8 of the band |
-| H | Analog / HDZero |
 | S | Scan |
-| O | HDZero OSD on/off |
 | I | Status pill on/off |
 
 ## When something's off
@@ -143,11 +141,10 @@ GitHub builds both apps on every release: **Actions** → **Build fpvDESK** → 
   `src/fpvdesk_port.h` (QoS classes on a Mac, thread priorities on Windows).
 - The chip's in-place stall fix (fpvDROID's `WSDR_WEDGE_US`, armed only on Android there) is on from the start
   here. On a MacBook Air it took the stream from a few blocks at a time to full rate.
-- The fonts (Bebas Neue, Barlow Condensed) and the HDZero OSD font are built into the program
-  (`cmake/embed.cmake`).
+- The fonts (Bebas Neue, Barlow Condensed) are built into the program (`cmake/embed.cmake`).
+- Analog only: the build leaves out fpvDROID's HDZero decoder (`dsp/hdz`, `radio_hdz.cpp`, `hdz_watch.cpp`,
+  `hdz_scan.cpp`, `osd_draw.cpp`). `src/no_hdzero.cpp` stands in for the few pieces the radio links to.
 
 ## License
 
-GPL-2.0 ([LICENSE](LICENSE)), as fpvDROID and wifi-sdr are. Dear ImGui and nlohmann/json are MIT. The HDZero OSD
-font (`assets/BTFL_000.bmp`) is from [hdzero-goggle](https://github.com/hd-zero/hdzero-goggle) (MIT). Bebas Neue
-and Barlow Condensed are under the SIL Open Font License (`assets/fonts/`).
+GPL-2.0 ([LICENSE](LICENSE)), as fpvDROID and wifi-sdr are. Dear ImGui and nlohmann/json are MIT. Bebas Neue and Barlow Condensed are under the SIL Open Font License (`assets/fonts/`).
