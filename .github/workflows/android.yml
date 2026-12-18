@@ -1,0 +1,96 @@
+# Builds fpvDESK for Android: fpvDROID's Android app (analog and HDZero), unchanged inside, with B2FPV's name, icon and
+# red (android/brand_android.py). From the Actions tab: "Android" -> "Run workflow".
+# The APK goes to the "android-latest" pre-release (replaced each time), not to the desktop releases.
+# Signing: with the FPVDESK_ANDROID_KEYSTORE (base64 PKCS12, alias fpvdesk) and FPVDESK_ANDROID_KEYSTORE_PASSWORD
+# secrets set, every APK carries the same key and installs over the last one. Without them it is signed with a
+# throwaway key, so a newer one only installs after the old one is uninstalled.
+name: Android
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["android/**", ".github/workflows/android.yml"]
+permissions:
+  contents: write
+concurrency:
+  group: android
+  cancel-in-progress: true
+env:
+  FPVDROID_COMMIT: ea1b7795213090836c23eefeac8e692a15aa9bcf  # the one the desktop apps use
+  VERSION: 0.3.0
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: Auburn/fpvDROID
+          ref: ${{ env.FPVDROID_COMMIT }}
+          path: fpvDROID
+      # as fpvDROID's own build: devourer only, not its vendor driver trees
+      - name: Submodules
+        working-directory: fpvDROID
+        run: |
+          git submodule update --init third_party/libusb third_party/wifi-sdr
+          git -C third_party/wifi-sdr submodule update --init external/devourer
+      - name: Brand it fpvDESK
+        run: python3 android/brand_android.py fpvDROID "$VERSION"
+
+      - uses: cachix/install-nix-action@v31
+      # the mipsel cross binutils are built from source; keep the Nix store between runs
+      - uses: DeterminateSystems/magic-nix-cache-action@v15
+        with:
+          use-flakehub: false
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ hashFiles('fpvDROID/android/**/*.kts', 'fpvDROID/android/gradle.properties') }}
+          restore-keys: gradle-
+
+      - name: Signing key
+        env:
+          KEYSTORE: ${{ secrets.FPVDESK_ANDROID_KEYSTORE }}
+          KEYSTORE_PASSWORD: ${{ secrets.FPVDESK_ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE" ]; then
+            tr -d '[:space:]' <<< "$KEYSTORE" | base64 -d > "$RUNNER_TEMP/fpvdesk.p12"
+            pw="$KEYSTORE_PASSWORD"
+            echo "Signing with the fpvDESK release key"
+          else
+            pw=$(openssl rand -hex 24)
+            keytool -genkeypair -storetype PKCS12 -keystore "$RUNNER_TEMP/fpvdesk.p12" -alias fpvdesk -keyalg RSA \
+              -keysize 2048 -validity 10000 -storepass "$pw" -dname "CN=Beginner to FPV, O=B2FPV, C=US"
+            echo "::warning::No FPVDESK_ANDROID_KEYSTORE secret: signed with a throwaway key"
+          fi
+          echo "::add-mask::$pw"
+          echo "FPVDROID_KEYSTORE=$RUNNER_TEMP/fpvdesk.p12" >> "$GITHUB_ENV"
+          echo "FPVDROID_KEYSTORE_PASSWORD=$pw" >> "$GITHUB_ENV"
+
+      - name: Build
+        working-directory: fpvDROID
+        run: nix-shell --run "scripts/build-android.sh release"
+      - name: Name it
+        run: cp fpvDROID/android/app/build/outputs/apk/release/app-release.apk fpvDESK-android.apk && ls -la fpvDESK-android.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fpvDESK-android
+          path: fpvDESK-android.apk
+      - name: Publish (android-latest pre-release)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: android-latest
+          name: fpvDESK for Android (test build)
+          prerelease: true
+          make_latest: false
+          files: fpvDESK-android.apk
+          body: |
+            **fpvDESK for Android by B2FPV**: analog and HDZero FPV video on an Android phone or tablet, with an
+            RTL8812BU USB Wi-Fi adapter on a USB-C OTG adapter. The receiver inside is
+            [fpvDROID](https://github.com/Auburn/fpvDROID) by Auburn, with B2FPV's name, icon and colours.
+
+            - Android 10 or newer, 64-bit (arm64) phone or tablet with USB-C.
+            - Download **fpvDESK-android.apk** on the phone, open it, and allow installing from your browser when Android asks.
+            - Plug in the adapter, allow USB access when asked.
