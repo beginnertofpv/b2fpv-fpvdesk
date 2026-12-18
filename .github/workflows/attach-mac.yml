@@ -1,0 +1,19 @@
+# A Mac build made on a Mac by hand (when GitHub has no Mac free): push a branch named mac-upload/vX.Y.Z with
+# fpvDESK-mac.zip at its top, and this adds that zip to release vX.Y.Z.
+name: Attach a Mac zip
+on:
+  push:
+    branches: ["mac-upload/*"]
+permissions:
+  contents: write
+jobs:
+  attach:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Which release
+        run: echo "TAG=${GITHUB_REF_NAME#mac-upload/}" >> "$GITHUB_ENV"
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ env.TAG }}
+          files: fpvDESK-mac.zip
