@@ -154,7 +154,12 @@ const char *kDjiModels[] = {"V1/V2 / Walksnail", "O3", "O4"};
 
 FILE *g_log = nullptr, *g_log2 = nullptr;  // the settings folder's, and ~/fpvDESK's when that folder is there
 std::mutex g_log_m;
+// the radio says when the VTX is so close or loud that the adapter clips at its lowest gain (it only logs it):
+// that tears the picture, and only distance or less VTX power puts it right, so the window says so
+std::atomic<bool> g_too_strong{false};
 void log_sink(kp::LogLevel l, const char *line) {
+  if (std::strstr(line, "radio: signal too strong for the adapter")) g_too_strong = true;
+  else if (std::strstr(line, "radio: signal no longer too strong")) g_too_strong = false;
   std::lock_guard<std::mutex> lk(g_log_m);
   if (!g_log) return;
   const std::time_t t = std::time(nullptr);
@@ -500,6 +505,7 @@ std::pair<std::string, ImU32> status_line(App &a) {
     const bool hdz = st.value("kind", "") == "hdzero";
     const std::string name = (hdz ? "HDZero " : "") + channel_name(mhz, a.s.band);
     const bool locked = st.contains("video") && st["video"].value("locked", false);
+    if (g_too_strong) return {"Signal too strong: move the quad a few feet from the adapter, or lower its VTX power", kWarn};
     std::snprintf(b, sizeof b, "%s %s (%.0f MHz)", locked ? "Watching" : "No picture on", name.c_str(), mhz);
     return {b, locked ? kLive : kWarn};
   }
@@ -789,13 +795,13 @@ void draw_picture(App &a, GLuint tex, int tw, int th, Rect area) {
     const bool locked = v.value("locked", false);
     char line[200];
     std::string fmt = hdz ? st.contains("hdz") ? st["hdz"].value("mode", "") : "" : v.value("std", "");
-    std::snprintf(line, sizeof line, "%s%s  %.0f MHz   SNR %.0f dB   %.0f fps   %s", hdz ? "HDZero " : "",
+    std::snprintf(line, sizeof line, "%s%s  %.0f MHz   SNR %.0f dB   %.0f fps   %s%s", hdz ? "HDZero " : "",
                   channel_name(mhz, a.s.band).c_str(), mhz, st.value("snr_db", 0.0), v.value("fps", 0.0),
-                  locked ? fmt.c_str() : "no lock");
+                  locked ? fmt.c_str() : "no lock", g_too_strong ? "   TOO STRONG: move the quad back" : "");
     const ImVec2 ts = ImGui::CalcTextSize(line);
     const ImVec2 p(area.a.x + 14, area.a.y + 14);
     dl->AddRectFilled(p, ImVec2(p.x + ts.x + 34, p.y + ts.y + 12), IM_COL32(0, 0, 0, 170), 100);
-    dl->AddCircleFilled(ImVec2(p.x + 13, p.y + 6 + ts.y / 2), 5, locked ? kLive : kWarn);
+    dl->AddCircleFilled(ImVec2(p.x + 13, p.y + 6 + ts.y / 2), 5, locked && !g_too_strong ? kLive : kWarn);
     dl->AddText(ImVec2(p.x + 24, p.y + 6), IM_COL32(235, 235, 235, 255), line);
   }
 }

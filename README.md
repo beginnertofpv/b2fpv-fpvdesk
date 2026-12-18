@@ -98,6 +98,9 @@ It then stops working as Wi-Fi on that PC. To undo it: Device Manager → the ad
 - **"Could not start the adapter"** on Windows: it doesn't have the WinUSB driver yet (above), or Zadig put it on
   the wrong device. Open Zadig again and check that the adapter's USB ID shows **WinUSB**, then replug it.
 - **No picture**: hit Scan, or check the Spectrum tab to see if anything is actually transmitting there.
+- **"Signal too strong"** (or tear lines jumping through the picture with the quad close by): the VTX is
+  swamping the adapter even at its lowest gain. Move the quad a few feet away, point it away from the adapter, or
+  set the VTX to its lowest power (25 mW or pit mode) for bench testing.
 - **The picture rolls, tears or breaks up**: try another USB 3 port, close heavy programs (games, video
   editors), and don't park the quad right on top of the adapter: a VTX inches away can swamp it. A few feet is
   plenty.
