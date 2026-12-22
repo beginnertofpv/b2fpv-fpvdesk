@@ -36,6 +36,7 @@
 #include "picture_filters.h"
 #include "feed_server.h"
 #include "frame_tap.h"
+#include "recorder.h"
 #include "settings.h"
 #include "usb_check.h"
 #include "video.h"
@@ -264,6 +265,7 @@ struct App {
   std::string adapter_where;  // "bus 1 port 2" (for the USB check's report)
   UsbCheck usb_check;
   FeedServer feed{g_tap};
+  Recorder rec{g_tap};
   std::string feed_error;
   std::atomic<bool> quit{false};
   std::atomic<bool> just_opened{false};  // the UI thread applies the settings and starts the watch
@@ -424,6 +426,26 @@ void apply_feed(App &a) {
   a.feed.stop();
   a.feed_error.clear();
   if (a.s.obs && !a.feed.start(a.s.obs_port, a.s.obs_lan)) a.feed_error = a.feed.error();
+}
+
+// Recording on or off (the button, R)
+void toggle_recording(App &a) {
+  if (a.rec.recording()) {
+    a.rec.stop();
+    return;
+  }
+  const bool pal = a.status.contains("video") && a.status["video"].value("std", "").rfind("PAL", 0) == 0;
+  a.rec.start(a.s.wide, pal);
+}
+
+void open_folder(const std::string &dir) {
+#if defined(_WIN32)
+  ShellExecuteA(nullptr, "open", dir.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+#elif defined(__APPLE__)
+  if (std::system(("open \"" + dir + "\"").c_str()) != 0) KP_LOGW("could not open %s", dir.c_str());
+#else
+  if (std::system(("xdg-open \"" + dir + "\" &").c_str()) != 0) KP_LOGW("could not open %s", dir.c_str());
+#endif
 }
 
 // rewatch: start the watch again if a setting needs a retune to take effect
@@ -612,6 +634,25 @@ void tab_channel(App &a) {
     start_scan(a);
   ImGui::EndDisabled();
   ImGui::TextDisabled("Scan looks on every analog channel.");
+
+  section("Record");
+  if (a.rec.recording()) {
+    const int t = int(a.rec.seconds());
+    char b[64];
+    std::snprintf(b, sizeof b, "Stop recording  %d:%02d  (R)", t / 60, t % 60);
+    ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(.88f, .23f, .18f, 1));
+    if (ImGui::Button(b, ImVec2(-1, 0))) toggle_recording(a);
+    ImGui::PopStyleColor();
+  } else {
+    if (ImGui::Button("Record the picture  (R)", ImVec2(-1, 0))) toggle_recording(a);
+  }
+  if (!a.rec.error().empty()) ImGui::TextColored(ImVec4(1, .45f, .35f, 1), "%s", a.rec.error().c_str());
+  else if (!a.rec.file().empty() && !a.rec.recording())
+    {
+    const std::string f = a.rec.file();
+    ImGui::TextDisabled("Saved %s", f.substr(f.find_last_of("/\\") + 1).c_str());
+  }
+  if (ImGui::SmallButton("Open the recordings folder")) open_folder(Recorder::folder());
 
   if (a.status.contains("pilots") && !a.status["pilots"].empty()) {
     section("Found by the last scan (click to watch)");
@@ -909,6 +950,16 @@ void draw_picture(App &a, GLuint tex, int tw, int th, Rect area) {
     dl->AddCircleFilled(ImVec2(p.x + 13, p.y + 6 + ts.y / 2), 5, locked && !g_too_strong ? kLive : kWarn);
     dl->AddText(ImVec2(p.x + 24, p.y + 6), IM_COL32(235, 235, 235, 255), line);
   }
+  if (a.rec.recording()) {  // REC and the time, top right
+    const int t = int(a.rec.seconds());
+    char rec[32];
+    std::snprintf(rec, sizeof rec, "REC %d:%02d", t / 60, t % 60);
+    const ImVec2 ts = ImGui::CalcTextSize(rec);
+    const ImVec2 p(area.b.x - ts.x - 48, area.a.y + 14);
+    dl->AddRectFilled(p, ImVec2(p.x + ts.x + 34, p.y + ts.y + 12), IM_COL32(0, 0, 0, 170), 100);
+    if (std::fmod(now_s(), 1.0) < 0.6) dl->AddCircleFilled(ImVec2(p.x + 13, p.y + 6 + ts.y / 2), 5, IM_COL32(230, 50, 40, 255));
+    dl->AddText(ImVec2(p.x + 24, p.y + 6), IM_COL32(235, 235, 235, 255), rec);
+  }
 }
 
 void draw_spectrum(App &a, Rect area) {
@@ -1109,6 +1160,7 @@ void keys(App &a, GLFWwindow *w) {
     a.s.stats = !a.s.stats;
     a.s.save();
   }
+  if (ImGui::IsKeyPressed(ImGuiKey_R, false)) toggle_recording(a);
   if (a.tab != App::TabSpectrum) {
     if (ImGui::IsKeyPressed(ImGuiKey_RightArrow)) step_channel(a, 1);
     if (ImGui::IsKeyPressed(ImGuiKey_LeftArrow)) step_channel(a, -1);

@@ -119,7 +119,18 @@ add_custom_command(OUTPUT ${EMBEDDED}
 add_library(fpvdesk_embedded STATIC ${EMBEDDED})
 
 set(FPVDESK_VERSION 0.3.0)
-set(APP_SOURCES src/main.cpp src/adapter.cpp src/bmp.cpp src/settings.cpp src/picture_filters.cpp src/usb_check.cpp src/feed_server.cpp)
+set(APP_SOURCES src/main.cpp src/adapter.cpp src/bmp.cpp src/settings.cpp src/picture_filters.cpp src/usb_check.cpp
+    src/feed_server.cpp src/recorder.cpp)
+# the H.264 writer: AVFoundation (Mac), Media Foundation (Windows), none elsewhere
+if(APPLE)
+  enable_language(OBJCXX)
+  list(APPEND APP_SOURCES src/h264_file_mac.mm)
+  set_source_files_properties(src/h264_file_mac.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
+elseif(WIN32)
+  list(APPEND APP_SOURCES src/h264_file_win.cpp)
+else()
+  list(APPEND APP_SOURCES src/h264_file_stub.cpp)
+endif()
 function(fpvdesk_app target)
   target_include_directories(${target} PRIVATE src third_party/json third_party/stb ${N}/radio)
   target_link_libraries(${target} PRIVATE fpvdroid_dsp hdz_headers wsdrcore imgui fpvdesk_embedded Threads::Threads)
@@ -131,10 +142,11 @@ endfunction()
 function(fpvdesk_system_libs target)
   if(APPLE)
     target_link_libraries(${target} PRIVATE "-framework Cocoa" "-framework IOKit" "-framework CoreFoundation"
-                          "-framework Security" objc)
+                          "-framework Security" "-framework AVFoundation" "-framework CoreMedia"
+                          "-framework CoreVideo" objc)
   elseif(WIN32)
     # one .exe: the C++ runtime and winpthreads linked in, no DLLs beside it
-    target_link_libraries(${target} PRIVATE -static setupapi ole32 winmm ws2_32)
+    target_link_libraries(${target} PRIVATE -static setupapi ole32 winmm ws2_32 mfuuid shell32 uuid)
   endif()
 endfunction()
 
