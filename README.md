@@ -7,6 +7,14 @@ adapter into a Mac or a Windows PC and fpvDESK turns it into a 5.8 GHz receiver 
 colour). It has a channel scanner and a spectrum analyser that shows what's on
 the air.
 
+<h3 align="center">
+<a href="https://github.com/beginnertofpv/b2fpv-fpvdesk/releases/latest/download/fpvDESK-mac.zip">⬇ Download for Mac</a>
+&nbsp;&nbsp;|&nbsp;&nbsp;
+<a href="https://github.com/beginnertofpv/b2fpv-fpvdesk/releases/latest/download/fpvDESK-windows-setup.exe">⬇ Download for Windows</a>
+&nbsp;&nbsp;|&nbsp;&nbsp;
+<a href="https://beginnertofpv.github.io/b2fpv-fpvdesk/">Open in your browser</a>
+</h3>
+
 ![fpvDESK showing a quad's live analog video](docs/fpvdesk-live-macbook.jpg)
 
 Made by [Beginner to FPV](https://b2fpv.com). Quick-start page on our site: **[b2fpv.com/pages/fpvdesk](https://b2fpv.com/pages/fpvdesk)**. The receiver inside, the bit that does the actual radio magic, is
@@ -28,7 +36,7 @@ The apps are under **[Releases](../../releases)**. The web version runs right in
 
 | | Mac | Windows | Web |
 |---|---|---|---|
-| What | `fpvDESK-mac.zip` | `fpvDESK-windows-setup.exe` | [open it](https://beginnertofpv.github.io/b2fpv-fpvdesk/) |
+| What | [`fpvDESK-mac.zip`](https://github.com/beginnertofpv/b2fpv-fpvdesk/releases/latest/download/fpvDESK-mac.zip) | [`fpvDESK-windows-setup.exe`](https://github.com/beginnertofpv/b2fpv-fpvdesk/releases/latest/download/fpvDESK-windows-setup.exe) | [open it](https://beginnertofpv.github.io/b2fpv-fpvdesk/) |
 | Runs on | macOS 12+, Apple Silicon or Intel | Windows 10 / 11, 64-bit | Chrome or Edge on a computer |
 | Video | Analog | Analog | Analog |
 | Install | Unzip, drag **fpvDESK** into Applications | Plug in the adapter, run the installer | nothing |
