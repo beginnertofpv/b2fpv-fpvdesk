@@ -1,5 +1,6 @@
 # A Mac build made on a Mac by hand (when GitHub has no Mac free): push a branch named mac-upload/vX.Y.Z with
-# fpvDESK-mac.zip at its top, and this adds that zip to release vX.Y.Z.
+# fpvDESK-mac.zip at its top, and this adds that zip to release vX.Y.Z and makes it
+# the latest. (Build the Windows files first, as a test release, so that the website never lacks a download.)
 name: Attach a Mac zip
 on:
   push:
@@ -17,3 +18,6 @@ jobs:
         with:
           tag_name: ${{ env.TAG }}
           files: fpvDESK-mac.zip
+          # a release waiting for its Mac zip becomes the current one now (not a -test one)
+          prerelease: ${{ contains(github.ref_name, '-test') }}
+          make_latest: ${{ !contains(github.ref_name, '-test') }}
