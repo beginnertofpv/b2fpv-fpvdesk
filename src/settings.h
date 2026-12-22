@@ -32,6 +32,10 @@ struct Settings {
   bool blind_spot_repair = true;
   bool gain_auto = true;
   float gain_db = 30.f;     // 0 .. 45
+  // OBS feed (feed_server.h)
+  bool obs = false;
+  bool obs_lan = false;     // other computers too, not just this one
+  int obs_port = 8095;
   // spectrum
   SpecMarks marks = SpecMarks::Analog;
   int dji_model = 0;

@@ -119,9 +119,9 @@ add_custom_command(OUTPUT ${EMBEDDED}
 add_library(fpvdesk_embedded STATIC ${EMBEDDED})
 
 set(FPVDESK_VERSION 0.3.0)
-set(APP_SOURCES src/main.cpp src/adapter.cpp src/bmp.cpp src/settings.cpp src/picture_filters.cpp src/usb_check.cpp)
+set(APP_SOURCES src/main.cpp src/adapter.cpp src/bmp.cpp src/settings.cpp src/picture_filters.cpp src/usb_check.cpp src/feed_server.cpp)
 function(fpvdesk_app target)
-  target_include_directories(${target} PRIVATE src third_party/json ${N}/radio)
+  target_include_directories(${target} PRIVATE src third_party/json third_party/stb ${N}/radio)
   target_link_libraries(${target} PRIVATE fpvdroid_dsp hdz_headers wsdrcore imgui fpvdesk_embedded Threads::Threads)
   target_compile_options(${target} PRIVATE -O2 -Wall)
   target_compile_definitions(${target} PRIVATE FPVDESK_VERSION="${FPVDESK_VERSION}")
@@ -134,7 +134,7 @@ function(fpvdesk_system_libs target)
                           "-framework Security" objc)
   elseif(WIN32)
     # one .exe: the C++ runtime and winpthreads linked in, no DLLs beside it
-    target_link_libraries(${target} PRIVATE -static setupapi ole32 winmm)
+    target_link_libraries(${target} PRIVATE -static setupapi ole32 winmm ws2_32)
   endif()
 endfunction()
 

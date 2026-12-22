@@ -57,6 +57,9 @@ void Settings::load() {
   get(j, "low_latency", low_latency);
   get(j, "sharp_osd", sharp_osd);
   get(j, "hd", hd);
+  get(j, "obs", obs);
+  get(j, "obs_lan", obs_lan);
+  get(j, "obs_port", obs_port);
   get(j, "osd", osd);
   get(j, "rate40", rate40);
   get(j, "diversity", diversity);
@@ -75,7 +78,7 @@ void Settings::load() {
 void Settings::save() const {
   json j = {{"hdzero", hdzero}, {"band", std::string(1, band)}, {"channel_mhz", channel_mhz}, {"wide", wide},
             {"fit", int(fit)}, {"scale", scale}, {"stats", stats}, {"comb", comb}, {"smooth_lines", smooth_lines},
-            {"low_latency", low_latency}, {"sharp_osd", sharp_osd}, {"hd", hd}, {"osd", osd}, {"rate40", rate40}, {"diversity", diversity},
+            {"low_latency", low_latency}, {"sharp_osd", sharp_osd}, {"hd", hd}, {"obs", obs}, {"obs_lan", obs_lan}, {"obs_port", obs_port}, {"osd", osd}, {"rate40", rate40}, {"diversity", diversity},
             {"offset_tune", offset_tune}, {"blind_spot_repair", blind_spot_repair}, {"gain_auto", gain_auto},
             {"gain_db", gain_db}, {"marks", int(marks)}, {"dji_model", dji_model}};
   const std::string p = dir() + "/settings.json";

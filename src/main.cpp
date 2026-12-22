@@ -34,6 +34,8 @@
 #include "log.h"
 #include "radio.h"
 #include "picture_filters.h"
+#include "feed_server.h"
+#include "frame_tap.h"
 #include "settings.h"
 #include "usb_check.h"
 #include "video.h"
@@ -189,7 +191,8 @@ bool weak_signal(const json &st) {
 // ---------------------------------------------------------------------------------------------------------------
 // The picture: the radio's frames (on its decode thread) into a buffer the window uploads
 
-std::atomic<bool> g_sharp_osd{true}, g_hd{false};  // Settings::sharp_osd, hd (the UI thread sets them)
+std::atomic<bool> g_sharp_osd{true}, g_hd{false};
+FrameTap g_tap;  // whole pictures for the OBS feed and the recorder  // Settings::sharp_osd, hd (the UI thread sets them)
 
 struct Picture {
   std::mutex m;
@@ -223,6 +226,7 @@ struct Picture {
     if (f.finished()) {
       finished++;
       if (hd) denoise.frame_done();
+      g_tap.put(px.data(), w, h);
     }
     last_s = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
   }
@@ -259,6 +263,8 @@ struct App {
   std::string adapter_name;
   std::string adapter_where;  // "bus 1 port 2" (for the USB check's report)
   UsbCheck usb_check;
+  FeedServer feed{g_tap};
+  std::string feed_error;
   std::atomic<bool> quit{false};
   std::atomic<bool> just_opened{false};  // the UI thread applies the settings and starts the watch
   std::thread link_thread;
@@ -411,6 +417,13 @@ void apply_picture(App &a) {
   p.strips = a.s.low_latency;
   a.radio->set_picture(p);
   a.radio->set_osd_shown(a.s.osd);
+}
+
+// The OBS feed on or off, as the settings say
+void apply_feed(App &a) {
+  a.feed.stop();
+  a.feed_error.clear();
+  if (a.s.obs && !a.feed.start(a.s.obs_port, a.s.obs_lan)) a.feed_error = a.feed.error();
 }
 
 // rewatch: start the watch again if a setting needs a retune to take effect
@@ -709,6 +722,35 @@ void tab_picture(App &a) {
   pic |= ImGui::Checkbox("HD (steadier picture, less noise)", &a.s.hd);
   section("Overlay");
   changed |= ImGui::Checkbox("Status pill over the picture  (I)", &a.s.stats);
+  section("OBS and streaming");
+  bool feed = false;
+  feed |= ImGui::Checkbox("Send the picture to OBS", &a.s.obs);
+  if (a.s.obs) feed |= ImGui::Checkbox("Let other computers on the network see it", &a.s.obs_lan);
+  if (feed) {
+    apply_feed(a);
+    changed = true;
+  }
+  if (a.s.obs) {
+    if (a.feed.running()) {
+      const std::string url = "http://127.0.0.1:" + std::to_string(a.feed.port()) + "/";
+      ImGui::Text("%s", url.c_str());
+      ImGui::SameLine();
+      if (ImGui::SmallButton("Copy##feed")) ImGui::SetClipboardText(url.c_str());
+      if (a.s.obs_lan) {
+        const std::string lan = a.feed.lan_url();
+        if (!lan.empty()) {
+          ImGui::Text("%s", lan.c_str());
+          ImGui::SameLine();
+          if (ImGui::SmallButton("Copy##lan")) ImGui::SetClipboardText(lan.c_str());
+        }
+      }
+      ImGui::TextWrapped("In OBS: + > Browser, paste the address, size 640 x 480 (4:3) or 854 x 480 (16:9).");
+      if (a.feed.clients() > 0) ImGui::TextColored(ImVec4(.35f, .85f, .45f, 1), "Sending to %d viewer%s", a.feed.clients(),
+                                                   a.feed.clients() == 1 ? "" : "s");
+    } else {
+      ImGui::TextColored(ImVec4(1, .45f, .35f, 1), "Not running: %s", a.feed_error.c_str());
+    }
+  }
   g_sharp_osd = a.s.sharp_osd;
   g_hd = a.s.hd;
   if (pic && a.radio) apply_picture(a);
@@ -1211,6 +1253,7 @@ int main(int argc, char **argv) {
   if (argc > 1 && std::strcmp(argv[1], "--usb3-switch") == 0) return usb3_switch_helper(argc, argv);
   App a;
   a.s.load();
+  apply_feed(a);
   g_sharp_osd = a.s.sharp_osd;
   g_hd = a.s.hd;
   {
