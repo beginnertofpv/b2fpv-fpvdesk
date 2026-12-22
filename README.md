@@ -7,7 +7,7 @@ adapter into a Mac or a Windows PC and fpvDESK turns it into a 5.8 GHz receiver 
 colour). It has a channel scanner and a spectrum analyser that shows what's on
 the air.
 
-![fpvDESK showing a quad's live analog video](docs/fpvdesk-live-0-5.jpg)
+![fpvDESK showing a quad's live analog video](docs/fpvdesk-live-macbook.jpg)
 
 Made by [Beginner to FPV](https://b2fpv.com). Quick-start page on our site: **[b2fpv.com/pages/fpvdesk](https://b2fpv.com/pages/fpvdesk)**. The receiver inside, the bit that does the actual radio magic, is
 [fpvDROID](https://github.com/Auburn/fpvDROID) by Auburn, its analog half. fpvDESK is **analog only**: HDZero is
