@@ -43,6 +43,7 @@
 #include "open_target.h"
 #include "settings.h"
 #include "signal_watch.h"
+#include "spectrum_log.h"
 #include "stb_image_write.h"
 #include "usb_check.h"
 #include "video.h"
@@ -329,6 +330,19 @@ struct App {
   json status = json::object();
   json spectrum = json::object();
   double status_t = 0, spectrum_t = 0;
+  // the spectrum page
+  SpectrumLog sp_log;
+  float usb_clean = -1;  // the share of the adapter's data that arrives, over the last second or two (-1: not known)
+  double usb_t = -1, usb_lost = 0;
+  bool sp_frozen = false, sp_drag = false;
+  double zoom_lo = 0, zoom_hi = 0;    // the part of the band shown (0: all of it)
+  double swept_lo = 0, swept_hi = 0;  // what the radio sweeps now
+  double zoomed_t = 0;                // when the zoom last changed
+  GLuint wf_tex = 0;
+  uint64_t wf_seen = ~0ull;
+  Plan plan;
+  double plan_t = -1e9;
+  int plan_key = -1, plan_kept = -1;
   std::vector<uint32_t> font_px;
   int font_w = 0, font_h = 0;
 
@@ -474,9 +488,29 @@ std::pair<double, double> sweep_span(const App &a) {
   return a.s.band == 'L' ? std::make_pair(5340.0, 5640.0) : std::make_pair(5635.0, 5955.0);
 }
 
+std::pair<double, double> view_span(const App &a) {
+  return a.zoom_hi > 0 ? std::make_pair(a.zoom_lo, a.zoom_hi) : sweep_span(a);
+}
+
+// The part of the band to show: 30 MHz at least, inside the band; all of it is no zoom
+void set_zoom(App &a, double lo, double hi) {
+  const auto [bl, bh] = sweep_span(a);
+  if (hi - lo < 30) {
+    const double c = (lo + hi) / 2;
+    lo = c - 15, hi = c + 15;
+  }
+  if (hi - lo >= (bh - bl) * .97) lo = hi = 0;
+  else if (lo < bl) hi += bl - lo, lo = bl;
+  else if (hi > bh) lo -= hi - bh, hi = bh;
+  a.zoom_lo = lo, a.zoom_hi = hi;
+  a.zoomed_t = now_s();
+}
+
+// Sweep the part shown alone: a narrower one comes round faster
 void start_sweep(App &a) {
   if (!a.open()) return;
-  const auto [lo, hi] = sweep_span(a);
+  const auto [lo, hi] = view_span(a);
+  a.swept_lo = lo, a.swept_hi = hi;
   a.radio->sweep(lo * 1e6, hi * 1e6);
   a.scanning = false;
 }
@@ -615,6 +649,23 @@ void apply_all(App &a, bool rewatch) {
   if (rewatch && changed && a.open() && a.status.value("mode", "") == "watch") watch_current(a, false);
 }
 
+// How much of the adapter's stream arrives: blocks lost, and the quarters missing from others, of the 4883 a second
+// (at 40 MS/s) there are
+void follow_usb(App &a, double t) {
+  const double msps = a.status.value("watch_msps", 0.0);
+  const double lost = a.status.value("stream_dropped", 0.0) + a.status.value("holed", 0.0) / 4;
+  if (msps <= 0 || lost < a.usb_lost || t - a.usb_t > 5) {
+    a.usb_clean = -1;
+    a.usb_t = t;
+    a.usb_lost = lost;
+  } else if (t - a.usb_t >= 1) {
+    const double now = 1 - (lost - a.usb_lost) / ((t - a.usb_t) * msps * 1e6 / 8192);
+    a.usb_clean = float(std::clamp(a.usb_clean < 0 ? now : a.usb_clean * .5 + now * .5, 0.0, 1.0));
+    a.usb_t = t;
+    a.usb_lost = lost;
+  }
+}
+
 // After a scan the radio watches what it found: take that as the chosen channel
 void follow_radio(App &a) {
   const std::string mode = a.status.value("mode", "");
@@ -719,7 +770,7 @@ std::pair<std::string, ImU32> status_line(App &a) {
     return {b, kBusy};
   }
   if (mode == "sweep") {
-    const auto [lo, hi] = sweep_span(a);
+    const auto [lo, hi] = view_span(a);
     std::snprintf(b, sizeof b, "Spectrum: sweeping %.0f-%.0f MHz", lo, hi);
     return {b, kBusy};
   }
@@ -738,6 +789,26 @@ std::pair<std::string, ImU32> status_line(App &a) {
 
 // ---------------------------------------------------------------------------------------------------------------
 // Tabs
+
+// A round gauge of ticks, lit up to x (0..1), with its value and name inside
+void gauge(ImDrawList *dl, ImVec2 c, float r, float x, ImU32 col, const char *value, const char *name) {
+  constexpr int kTicks = 36;
+  x = std::clamp(x, 0.f, 1.f);
+  for (int i = 0; i < kTicks; i++) {
+    const float a0 = float(-M_PI / 2 + 2 * M_PI * (i + .14) / kTicks), a1 = float(-M_PI / 2 + 2 * M_PI * (i + .86) / kTicks);
+    const float ro = r, ri = r * .84f;
+    dl->AddQuadFilled(ImVec2(c.x + ro * std::cos(a0), c.y + ro * std::sin(a0)), ImVec2(c.x + ro * std::cos(a1), c.y + ro * std::sin(a1)),
+                      ImVec2(c.x + ri * std::cos(a1), c.y + ri * std::sin(a1)), ImVec2(c.x + ri * std::cos(a0), c.y + ri * std::sin(a0)),
+                      float(i) < x * kTicks - .01f ? col : IM_COL32(52, 53, 60, 255));
+  }
+  ImFont *f = g_logo ? g_logo : ImGui::GetFont();
+  const float fs = f->FontSize * ImGui::GetIO().FontGlobalScale;
+  const ImVec2 v = f->CalcTextSizeA(fs, 1e4f, 0, value);
+  dl->AddText(f, fs, ImVec2(c.x - v.x / 2, c.y - v.y * .78f), IM_COL32(245, 245, 245, 255), value);
+  const float ns = ImGui::GetFontSize() * .8f;
+  const ImVec2 w = ImGui::GetFont()->CalcTextSizeA(ns, 1e4f, 0, name);
+  dl->AddText(ImGui::GetFont(), ns, ImVec2(c.x - w.x / 2, c.y + v.y * .25f), IM_COL32(150, 150, 160, 255), name);
+}
 
 void tab_channel(App &a) {
   section("Band");
@@ -818,7 +889,25 @@ void tab_channel(App &a) {
                        : db >= SignalWatch::kLowDb ? ImVec4(1, .75f, .25f, 1)
                                                    : ImVec4(1, .45f, .35f, 1);
     char b[64];
-    std::snprintf(b, sizeof b, "%.0f dB  (last 30 s)", db);
+    // three gauges, then the last half minute
+    const json v = a.status.value("video", json::object());
+    const double fps = v.value("fps", 0.0), rate = std::max(50.0, v.value("rate", 60.0));
+    const float gw = ImGui::GetContentRegionAvail().x / 3;
+    const ImVec2 at = ImGui::GetCursorScreenPos();
+    const float r = std::min(gw * .40f, ImGui::GetFontSize() * 3.f);
+    ImDrawList *dl = ImGui::GetWindowDrawList();
+    const auto col3 = [](float x, float good, float ok) {
+      return x >= good ? IM_COL32(236, 236, 230, 255) : x >= ok ? IM_COL32(250, 170, 60, 255) : IM_COL32(224, 58, 47, 255);
+    };
+    char n[16];
+    std::snprintf(n, sizeof n, "%.0f dB", db);
+    gauge(dl, ImVec2(at.x + gw * .5f, at.y + r), r, db / 45, col3(db, SignalWatch::kGoodDb, SignalWatch::kLowDb), n, "SIGNAL");
+    std::snprintf(n, sizeof n, "%.0f", fps);
+    gauge(dl, ImVec2(at.x + gw * 1.5f, at.y + r), r, float(fps / rate), col3(float(fps / rate), .95f, .8f), n, "FPS");
+    std::snprintf(n, sizeof n, a.usb_clean < 0 ? "-" : "%.0f%%", a.usb_clean * 100);
+    gauge(dl, ImVec2(at.x + gw * 2.5f, at.y + r), r, a.usb_clean, a.usb_clean < 0 ? IM_COL32(236, 236, 230, 255) : col3(a.usb_clean, .95f, .85f), n, "USB DATA");
+    ImGui::Dummy(ImVec2(0, r * 2 + 4));
+    std::snprintf(b, sizeof b, "Signal, last 30 s");
     ImGui::PushStyleColor(ImGuiCol_PlotLines, col);
     ImGui::PlotLines("##signal", hist.data(), int(hist.size()), 0, b, 0.f, 40.f, ImVec2(-1, ImGui::GetFontSize() * 2.6f));
     ImGui::PopStyleColor();
@@ -860,47 +949,140 @@ void tab_channel(App &a) {
   }
 }
 
+// The colour of a channel's air
+ImU32 air_colour(Air x) {
+  return x == Air::Clear ? IM_COL32(70, 200, 110, 255)
+         : x == Air::Some ? IM_COL32(240, 180, 60, 255)
+         : x == Air::Busy ? IM_COL32(224, 58, 47, 255)
+                          : IM_COL32(90, 90, 100, 255);
+}
+
+// The channels fpvDESK suggests from: Raceband, or all of the 5.8 GHz bands; not E4, E7 and E8, at and past the band's
+// edges, which many places do not allow.
+std::vector<PlanChannel> plan_channels(const App &a, bool raceband) {
+  std::vector<PlanChannel> v;
+  for (char b : kBands) {
+    if (a.s.band == 'L' ? b != 'L' : b == 'L' || (raceband && b != 'R')) continue;
+    for (const auto &c : analog_channels(b))
+      if (!(b == 'E' && (c.n == 4 || c.n >= 7))) v.push_back({c.name(), c.mhz, a.sp_log.busy_db(c.mhz)});
+  }
+  return v;
+}
+
+void watch_from_spectrum(App &a, double mhz) {
+  auto ch = channel_at(mhz, a.s.band);
+  if (ch) a.s.band = ch->band;
+  pick_channel(a, ch ? ch->mhz : int(std::lround(mhz)), false);
+  a.go(App::TabChannel);
+}
+
 void tab_spectrum(App &a) {
   section("Channels marked");
   if (a.s.marks == SpecMarks::Hdz) a.s.marks = SpecMarks::Analog;
-  const int m = segmented("marks", {"Analog", "DJI"}, int(a.s.marks));
+  const int m = segmented("marks", {"Analog", "DJI"}, int(a.s.marks) == int(SpecMarks::Dji) ? 1 : 0);
   if (m >= 0) {
-    a.s.marks = SpecMarks(m);
+    a.s.marks = m ? SpecMarks::Dji : SpecMarks::Analog;
     a.s.save();
   }
   if (a.s.marks == SpecMarks::Dji) {
     ImGui::SetNextItemWidth(-1);
-    ImGui::Combo("##dji", &a.s.dji_model, kDjiModels, 3);
+    if (ImGui::Combo("##dji", &a.s.dji_model, kDjiModels, 3)) a.s.save();
   } else {
     const char before = a.s.band;
-    if (a.s.marks == SpecMarks::Hdz) {
-      const int b = segmented("shband", {"Raceband", "Lowband"}, a.s.band == 'L' ? 1 : 0);
-      if (b >= 0) a.s.band = b ? 'L' : 'R';
-    } else {
-      std::vector<std::string> names;
-      int cur = 0;
-      for (int i = 0; i < 6; i++) {
-        names.push_back(std::string(1, kBands[i]));
-        if (kBands[i] == a.s.band) cur = i;
-      }
-      const int b = segmented("saband", names, cur);
-      if (b >= 0) a.s.band = kBands[b];
+    std::vector<std::string> names;
+    int cur = 0;
+    for (int i = 0; i < 6; i++) {
+      names.push_back(std::string(1, kBands[i]));
+      if (kBands[i] == a.s.band) cur = i;
     }
-    if ((before == 'L') != (a.s.band == 'L')) start_sweep(a);  // another span
+    const int b = segmented("saband", names, cur);
+    if (b >= 0) a.s.band = kBands[b];
+    if ((before == 'L') != (a.s.band == 'L')) {  // another span
+      a.zoom_lo = a.zoom_hi = 0;
+      start_sweep(a);
+    }
     if (before != a.s.band) a.s.save();
   }
-  ImGui::Dummy(ImVec2(0, 4));
-  ImGui::TextWrapped("The spectrum shows in the big view. Click an analog signal there to watch it.");
 
+  section("On the air now");
   const json &sp = a.spectrum;
-  if (sp.contains("signals") && !sp["signals"].empty()) {
-    section("Recognised on the air");
-    for (const auto &s : sp["signals"]) {
-      const bool act = s.value("active", true);
-      ImGui::BulletText("%s  %.0f-%.0f MHz%s", s.value("label", "?").c_str(), s.value("lo_mhz", 0.0),
-                        s.value("hi_mhz", 0.0), act ? "" : "  (idle)");
+  int shown = 0;
+  if (sp.contains("carriers"))
+    for (const auto &c : sp["carriers"]) {
+      const std::string kind = c.value("kind", "");
+      if (!kind.empty() && kind != "analog") continue;
+      const double mhz = c.value("mhz", 0.0);
+      ImGui::PushID(shown++);
+      if (ImGui::SmallButton("Watch")) watch_from_spectrum(a, mhz);
+      ImGui::SameLine();
+      ImGui::Text("%s  %.0f MHz  %.0f dB", channel_name(mhz, a.s.band).c_str(), mhz, c.value("snr", 0.0));
+      ImGui::PopID();
     }
+  if (sp.contains("signals"))
+    for (const auto &s : sp["signals"]) {
+      ImGui::BulletText("%s  %.0f-%.0f MHz%s", s.value("label", "?").c_str(), s.value("lo_mhz", 0.0),
+                        s.value("hi_mhz", 0.0), s.value("active", true) ? "" : "  (idle)");
+      shown++;
+    }
+  if (!shown) ImGui::TextDisabled("Nothing found yet.");
+
+  section("Which channel is free?");
+  const auto best = quietest(plan_channels(a, a.s.band != 'L' && a.s.band == 'R'), a.sp_log);
+  if (best.empty()) {
+    ImGui::TextDisabled("Looking at the band...");
+  } else {
+    for (size_t i = 0; i < best.size() && i < 3; i++) {
+      const Air air = air_of(best[i].busy);
+      ImGui::PushStyleColor(ImGuiCol_Text, air_colour(air));
+      ImGui::Text("%s  %d MHz  %s", best[i].name.c_str(), best[i].mhz,
+                  air == Air::Clear ? "clear" : air == Air::Some ? "some noise" : "busy");
+      ImGui::PopStyleColor();
+    }
+    if (a.zoom_hi > 0) ImGui::TextWrapped("Zoomed in: only the part you see is being updated.");
   }
+
+  section("Flying together");
+  const int g = segmented("group", {"2", "3", "4", "5", "6"}, a.s.sp_group - 2);
+  if (g >= 0) a.s.sp_group = g + 2, a.s.save();
+  if (a.s.band != 'L' && ImGui::Checkbox("Raceband only", &a.s.sp_raceband)) a.s.save();
+  const double t = now_s();
+  if (t - a.plan_t > 1 || g >= 0 || a.plan_key != a.s.sp_group * 4 + a.s.sp_raceband * 2 + (a.s.band == 'L')) {
+    a.plan_t = t;
+    a.plan_key = a.s.sp_group * 4 + a.s.sp_raceband * 2 + (a.s.band == 'L');
+    // a plan stays as long as it is as good: it must not hop about with the noise
+    Plan p = plan_group(plan_channels(a, a.s.sp_raceband), a.s.sp_group);
+    bool keep = int(a.plan.channels.size()) == a.s.sp_group && a.plan_kept == a.plan_key && !p.channels.empty();
+    for (const auto &c : a.plan.channels) keep &= air_of(a.sp_log.busy_db(c.mhz)) == Air::Clear;
+    if (!keep) a.plan = p, a.plan_kept = a.plan_key;
+  }
+  if (a.plan.channels.empty()) {
+    ImGui::TextDisabled("Looking at the band...");
+  } else {
+    for (size_t i = 0; i < a.plan.channels.size(); i++)
+      ImGui::Text("Pilot %d:  %s  %d MHz", int(i) + 1, a.plan.channels[i].name.c_str(), a.plan.channels[i].mhz);
+    ImGui::TextDisabled("%d MHz apart or more.", a.plan.spacing);
+    if (a.plan.on_busy) ImGui::TextColored(ImVec4(1, .6f, .2f, 1), "No fully free set: one of these is in use.");
+    else if (a.plan.imd < 5 && a.plan.channels.size() > 2)
+      ImGui::TextWrapped("Evenly spaced channels can bleed into each other. Untick Raceband only for a better set.");
+  }
+  ImGui::TextDisabled("Turn your own quads off first.");
+
+  section("View");
+  bool changed = false;
+  const int st = segmented("spstyle", {"Bars", "Line"}, a.s.sp_bars ? 0 : 1);
+  if (st >= 0) a.s.sp_bars = st == 0, changed = true;
+  changed |= ImGui::Checkbox("Waterfall", &a.s.sp_waterfall);
+  ImGui::SameLine();
+  changed |= ImGui::Checkbox("Peak hold", &a.s.sp_peak);
+  ImGui::SameLine();
+  if (ImGui::SmallButton("Clear##peaks")) a.sp_log.clear_peaks();
+  if (changed) a.s.save();
+  ImGui::Checkbox("Freeze  (Space)", &a.sp_frozen);
+  if (a.zoom_hi > 0) {
+    ImGui::SameLine();
+    if (ImGui::SmallButton("Show the whole band")) a.zoom_lo = a.zoom_hi = 0;
+  }
+  ImGui::TextDisabled("Scroll on the graph to zoom, drag to move.");
 }
 
 void tab_picture(App &a) {
@@ -1192,26 +1374,48 @@ void draw_picture(App &a, GLuint tex, int tw, int th, Rect area) {
   }
 }
 
+// The next channel of the band, chosen but not watched: the sweep goes on
+void spectrum_step(App &a, int dir) {
+  const auto c = analog_channels(a.s.band);
+  int i = -1;
+  for (size_t k = 0; k < c.size(); k++)
+    if (c[k].mhz == a.s.channel_mhz) i = int(k);
+  a.s.channel_mhz = c[i < 0 ? 0 : (i + dir + int(c.size())) % int(c.size())].mhz;
+  a.s.hdzero = false;
+  a.s.save();
+}
+
+// The waterfall's colours: black, B2FPV red, orange, white
+void heat(float x, uint8_t *p) {
+  static const float at[] = {0, .15f, .45f, .75f, 1};
+  static const uint8_t c[][3] = {{14, 15, 20}, {40, 16, 26}, {190, 40, 36}, {250, 160, 50}, {255, 250, 230}};
+  x = std::clamp(x, 0.f, 1.f);
+  int i = 0;
+  while (i < 3 && x > at[i + 1]) i++;
+  const float k = (x - at[i]) / (at[i + 1] - at[i]);
+  for (int n = 0; n < 3; n++) p[n] = uint8_t(c[i][n] + (c[i + 1][n] - c[i][n]) * k);
+  p[3] = 255;
+}
+
 void draw_spectrum(App &a, Rect area) {
   ImDrawList *dl = ImGui::GetBackgroundDrawList();
   dl->AddRectFilled(area.a, area.b, IM_COL32(14, 15, 20, 255));
   const json &sp = a.spectrum;
-  const auto [lo, hi] = sweep_span(a);
+  const SpectrumLog &log = a.sp_log;
+  const auto [lo, hi] = view_span(a);
   const float pad = 40;
-  const Rect g{ImVec2(area.a.x + pad + 10, area.a.y + pad + 20), ImVec2(area.b.x - pad, area.b.y - pad - 46)};
+  const Rect all{ImVec2(area.a.x + pad + 10, area.a.y + 112), ImVec2(area.b.x - pad, area.b.y - 34)};
+  const float under = 62;  // the channel marks and the frequencies, between the trace and the waterfall
+  Rect g = all;
+  g.b.y = a.s.sp_waterfall ? all.a.y + (all.b.y - all.a.y - under) * .55f : all.b.y - under + 14;
+  const Rect wf{ImVec2(g.a.x, g.b.y + under), all.b};
   const float gw = g.b.x - g.a.x, gh = g.b.y - g.a.y;
   if (gw < 50 || gh < 50) return;
   auto X = [&](double mhz) { return float(g.a.x + (mhz - lo) / (hi - lo) * gw); };
 
-  std::vector<float> db;
-  double first = lo, bin = 0.5;
-  if (sp.contains("db") && sp["db"].is_array()) {
-    first = sp.value("first_mhz", lo);
-    bin = sp.value("bin_mhz", 0.5);
-    for (const auto &v : sp["db"]) db.push_back(v.is_number() ? v.get<float>() : NAN);
-  }
+  const double first = log.first_mhz(), bin = log.bin_mhz();
   float top = 30;
-  for (float v : db)
+  for (float v : a.s.sp_peak ? log.peak() : log.now())
     if (!std::isnan(v)) top = std::max(top, v + 5);
   top = std::ceil(top / 10) * 10;
   auto Y = [&](double d) { return float(g.b.y - std::clamp(d, 0.0, double(top)) / top * gh); };
@@ -1224,13 +1428,15 @@ void draw_spectrum(App &a, Rect area) {
     dl->AddText(ImVec2(g.a.x - 28, Y(d) - 7), IM_COL32(140, 140, 150, 255), t);
   }
   dl->AddText(ImVec2(g.a.x - 40, g.a.y - 26), IM_COL32(140, 140, 150, 255), "dB over noise");
-  for (int f = int(std::ceil(lo / 50) * 50); f <= hi; f += 50) {
+  const int every = hi - lo > 160 ? 50 : hi - lo > 70 ? 20 : 10;
+  for (int f = int(std::ceil(lo / every) * every); f <= hi; f += every) {
     dl->AddLine(ImVec2(X(f), g.a.y), ImVec2(X(f), g.b.y), IM_COL32(255, 255, 255, 14));
     char t[16];
     std::snprintf(t, sizeof t, "%d", f);
-    dl->AddText(ImVec2(X(f) - 14, g.b.y + 30), IM_COL32(140, 140, 150, 255), t);
+    dl->AddText(ImVec2(X(f) - 14, g.b.y + 34), IM_COL32(140, 140, 150, 255), t);
   }
 
+  dl->PushClipRect(ImVec2(g.a.x, all.a.y), ImVec2(g.b.x, all.b.y), true);
   // what the sweeps recognised: shaded spans
   if (sp.contains("signals"))
     for (const auto &s : sp["signals"]) {
@@ -1247,51 +1453,82 @@ void draw_spectrum(App &a, Rect area) {
 
   // the sweep's step under way
   const double at = sp.value("at_mhz", 0.0), atw = sp.value("at_width_mhz", 0.0);
-  if (at > 0)
+  if (at > 0 && !a.sp_frozen)
     dl->AddRectFilled(ImVec2(std::max(g.a.x, X(at - atw / 2)), g.b.y - 4),
                       ImVec2(std::min(g.b.x, X(at + atw / 2)), g.b.y), IM_COL32(224, 58, 47, 220));
 
-  // the trace
+  const bool dji = a.s.marks == SpecMarks::Dji;
+  // the traces: the peaks held behind, now in front
   std::vector<ImVec2> pts;
-  auto flush = [&] {
-    if (pts.size() >= 2) {
-      for (size_t i = 1; i < pts.size(); i++) {
-        ImVec2 q[4] = {pts[i - 1], pts[i], ImVec2(pts[i].x, g.b.y), ImVec2(pts[i - 1].x, g.b.y)};
-        dl->AddConvexPolyFilled(q, 4, IM_COL32(224, 58, 47, 55));
+  auto trace = [&](const std::vector<float> &v, ImU32 line, ImU32 fill, float thick) {
+    auto flush = [&] {
+      if (pts.size() >= 2) {
+        if (fill)
+          for (size_t i = 1; i < pts.size(); i++) {
+            ImVec2 q[4] = {pts[i - 1], pts[i], ImVec2(pts[i].x, g.b.y), ImVec2(pts[i - 1].x, g.b.y)};
+            dl->AddConvexPolyFilled(q, 4, fill);
+          }
+        dl->AddPolyline(pts.data(), int(pts.size()), line, 0, thick);
       }
-      dl->AddPolyline(pts.data(), int(pts.size()), IM_COL32(240, 80, 66, 255), 0, 1.6f);
+      pts.clear();
+    };
+    for (size_t i = 0; i < v.size(); i++) {
+      const double f = first + double(i) * bin;
+      if (std::isnan(v[i]) || f < lo - bin || f > hi + bin) flush();
+      else pts.push_back(ImVec2(X(f), Y(v[i])));
     }
-    pts.clear();
+    flush();
   };
-  for (size_t i = 0; i < db.size(); i++) {
-    const double f = first + i * bin;
-    if (std::isnan(db[i]) || f < lo || f > hi) {
-      flush();
-      continue;
+  if (a.s.sp_bars && log.bins()) {
+    // LED columns: the channel chosen in red, the rest in white; the peak held as one dim light
+    const float cw = std::max(8.f, gw / 90), seg = 7;
+    for (float x = g.a.x; x + cw <= g.b.x + .5f; x += cw) {
+      const double f0 = lo + (x - g.a.x) / gw * (hi - lo), f1 = f0 + cw / gw * (hi - lo);
+      float v = NAN, p = NAN;
+      for (long i = std::max(0l, std::lround((f0 - first) / bin)); i < long(log.bins()) && first + i * bin <= std::max(f1, f0 + bin); i++) {
+        const float n = log.now()[size_t(i)], m = log.peak()[size_t(i)];
+        if (!std::isnan(n) && !(v >= n)) v = n;
+        if (!std::isnan(m) && !(p >= m)) p = m;
+      }
+      if (std::isnan(v)) continue;
+      const bool mine = !dji && std::fabs((f0 + f1) / 2 - a.s.channel_mhz) <= 9;
+      const int lit = std::max(1, int((g.b.y - Y(v)) / seg)), held = int((g.b.y - Y(p)) / seg);
+      const auto led = [&](int k, ImU32 c) {
+        dl->AddRectFilled(ImVec2(x + 1, g.b.y - (k + 1) * seg + 2), ImVec2(x + cw - 1, g.b.y - k * seg), c);
+      };
+      for (int k = 0; k < lit; k++) led(k, mine ? IM_COL32(236, 66, 52, 255) : IM_COL32(214, 214, 208, 255));
+      if (a.s.sp_peak && held > lit) led(held - 1, mine ? IM_COL32(236, 66, 52, 130) : IM_COL32(214, 214, 208, 90));
     }
-    pts.push_back(ImVec2(X(f), Y(db[i])));
+  } else {
+    if (a.s.sp_peak) trace(log.peak(), IM_COL32(240, 200, 90, 170), 0, 1.2f);
+    trace(log.now(), IM_COL32(240, 80, 66, 255), IM_COL32(224, 58, 47, 55), 1.6f);
   }
-  flush();
-  if (db.empty()) {
+  if (!log.bins()) {
     const char *t = a.open() ? "Sweeping..." : "No adapter";
     dl->AddText(ImVec2(g.a.x + gw / 2 - 30, g.a.y + gh / 2), IM_COL32(150, 150, 160, 255), t);
   }
 
-  // the channel plan's marks
+  // the channel plan's marks; an analog channel's bar says how free it is
   std::vector<Marker> marks;
-  if (a.s.marks == SpecMarks::Dji)
+  if (dji)
     marks = dji_plan(a.s.dji_model);
   else
-    for (const auto &c : a.s.marks == SpecMarks::Hdz ? hdz_channels(a.s.band) : analog_channels(a.s.band))
-      marks.push_back({c.name(), double(c.mhz)});
+    for (const auto &c : analog_channels(a.s.band)) marks.push_back({c.name(), double(c.mhz)});
   for (const auto &m : marks) {
     if (m.mhz < lo || m.mhz > hi) continue;
-    dl->AddLine(ImVec2(X(m.mhz), g.b.y), ImVec2(X(m.mhz), g.b.y + 8), IM_COL32(200, 200, 210, 255), 1.5f);
+    if (dji) {
+      dl->AddLine(ImVec2(X(m.mhz), g.b.y), ImVec2(X(m.mhz), g.b.y + 8), IM_COL32(200, 200, 210, 255), 1.5f);
+    } else {
+      dl->AddRectFilled(ImVec2(X(m.mhz - 8), g.b.y + 4), ImVec2(X(m.mhz + 8), g.b.y + 9),
+                        air_colour(air_of(log.busy_db(m.mhz))), 2);
+    }
     const ImVec2 ts = ImGui::CalcTextSize(m.name.c_str());
-    dl->AddText(ImVec2(X(m.mhz) - ts.x / 2, g.b.y + 10), IM_COL32(220, 220, 230, 255), m.name.c_str());
+    const bool mine = !dji && std::lround(m.mhz) == a.s.channel_mhz;
+    dl->AddText(ImVec2(X(m.mhz) - ts.x / 2, g.b.y + 13), mine ? IM_COL32(236, 66, 52, 255) : IM_COL32(220, 220, 230, 255),
+                m.name.c_str());
   }
 
-  // carriers: dots, labelled
+  // carriers: dots
   struct Hit {
     double mhz;
     std::string kind;
@@ -1303,41 +1540,137 @@ void draw_spectrum(App &a, Rect area) {
       if (mhz < lo || mhz > hi) continue;
       const std::string kind = c.value("kind", "");
       const bool watchable = kind.empty() || kind == "analog";
-      const float y = Y(c.value("snr", 0.0));
-      dl->AddCircleFilled(ImVec2(X(mhz), y), 4.5f, watchable ? kLive : kIdle);
+      const ImVec2 p(X(mhz), Y(c.value("snr", 0.0)));
+      dl->AddCircleFilled(p, 4.5f, watchable ? kLive : kIdle);
+      if (watchable) {
+        const std::string n = channel_name(mhz, a.s.band);
+        dl->AddText(ImVec2(p.x + 8, p.y - 16), IM_COL32(240, 240, 245, 255), n.c_str());
+      }
       hits.push_back({mhz, kind});
     }
 
-  // the cursor: frequency, channel, and a click to watch
-  const ImVec2 mp = ImGui::GetIO().MousePos;
-  if (mp.x >= g.a.x && mp.x <= g.b.x && mp.y >= g.a.y && mp.y <= g.b.y + 30 &&
-      !ImGui::GetIO().WantCaptureMouse) {
+  // the waterfall: the last minute, now at the top
+  if (a.s.sp_waterfall && log.rows() && log.bins()) {
+    const int w = int(log.bins()), h = SpectrumLog::kRows;
+    if (!a.wf_tex) {
+      glGenTextures(1, &a.wf_tex);
+      a.wf_seen = ~0ull;
+    }
+    if (a.wf_seen != log.version()) {
+      a.wf_seen = log.version();
+      std::vector<uint8_t> px(size_t(w) * h * 4, 0);
+      for (int y = 0; y < log.rows(); y++)
+        for (int x = 0; x < w; x++) {
+          const float v = log.row(y)[size_t(x)];
+          if (!std::isnan(v)) heat((v - 3) / 37, &px[(size_t(y) * w + x) * 4]);
+        }
+      glBindTexture(GL_TEXTURE_2D, a.wf_tex);
+      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+      glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, px.data());
+    }
+    const double f0 = first - bin / 2, f1 = first + (w - .5) * bin;
+    dl->AddImage((ImTextureID)(intptr_t)a.wf_tex, ImVec2(X(f0), wf.a.y), ImVec2(X(f1), wf.b.y));
+  }
+  dl->PopClipRect();
+  if (a.s.sp_waterfall)
+    for (int s = 0; s <= 60; s += 20) {
+      const float y = wf.a.y + (wf.b.y - wf.a.y) * float(s) / 60;
+      char t[16];
+      if (s) std::snprintf(t, sizeof t, "-%d s", s);
+      else std::snprintf(t, sizeof t, "now");
+      dl->AddText(ImVec2(area.a.x + 8, y - 7), IM_COL32(140, 140, 150, 255), t);
+      dl->AddLine(ImVec2(g.a.x - 6, y), ImVec2(g.a.x, y), IM_COL32(140, 140, 150, 160));
+    }
+
+  // the pointer: what is there, a click to watch, the wheel to zoom, a drag to move
+  const ImGuiIO &io = ImGui::GetIO();
+  const ImVec2 mp = io.MousePos;
+  const bool over = mp.x >= g.a.x && mp.x <= g.b.x && mp.y >= g.a.y && mp.y <= all.b.y && !io.WantCaptureMouse;
+  if (!ImGui::IsMouseDown(0) && !ImGui::IsMouseReleased(0)) a.sp_drag = false;
+  if (over && ImGui::IsMouseClicked(0)) a.sp_drag = true;
+  if (over && io.MouseWheel != 0) {
+    const double f = lo + (mp.x - g.a.x) / gw * (hi - lo), k = std::pow(.8, io.MouseWheel);
+    set_zoom(a, f - (f - lo) * k, f + (hi - f) * k);
+  } else if (a.sp_drag && a.zoom_hi > 0 && ImGui::IsMouseDragging(0, 4) && io.MouseDelta.x != 0) {
+    const double d = -io.MouseDelta.x / gw * (hi - lo);
+    set_zoom(a, lo + d, hi + d);
+  }
+  if (over) {
     const double mhz = lo + (mp.x - g.a.x) / gw * (hi - lo);
-    dl->AddLine(ImVec2(mp.x, g.a.y), ImVec2(mp.x, g.b.y), IM_COL32(255, 255, 255, 60));
+    dl->AddLine(ImVec2(mp.x, g.a.y), ImVec2(mp.x, all.b.y), IM_COL32(255, 255, 255, 60));
     const Hit *hit = nullptr;
     for (const auto &h : hits)
       if (std::fabs(h.mhz - mhz) < 6 && (!hit || std::fabs(h.mhz - mhz) < std::fabs(hit->mhz - mhz))) hit = &h;
-    const double at_mhz = hit ? hit->mhz : mhz;
-    const bool hdz = hit && hit->kind.rfind("hdzero", 0) == 0;
     const bool other = hit && !hit->kind.empty() && hit->kind != "analog";
-    char t[120];
-    if (hit)
-      std::snprintf(t, sizeof t, "%s %s  %.0f MHz  -  %s", hdz ? "HDZero" : other ? hit->kind.c_str() : "Analog",
-                    channel_name(at_mhz, a.s.band).c_str(), at_mhz,
-                    other ? "cannot be decoded" : "click to watch");
-    else
-      std::snprintf(t, sizeof t, "%.0f MHz (%s)", mhz, channel_name(mhz, a.s.band).c_str());
-    ImGui::SetTooltip("%s", t);
-    if (hit && !other && ImGui::IsMouseClicked(0)) {
-      auto ch = channel_at(at_mhz, a.s.band);
-      if (ch) a.s.band = ch->band;
-      pick_channel(a, ch ? ch->mhz : int(std::lround(at_mhz)), false);
-      a.go(App::TabChannel);
+    // the nearest channel of the band shown, and of any
+    std::string t;
+    char b[160];
+    const float now = log.at(log.now(), mhz), peak = log.at(log.peak(), mhz);
+    std::snprintf(b, sizeof b, "%.1f MHz", mhz);
+    t = b;
+    if (auto c = channel_at(mhz, a.s.band)) t += "  (" + c->name() + ")";
+    if (!std::isnan(now)) {
+      std::snprintf(b, sizeof b, "\n%.0f dB now, %.0f dB peak", std::max(0.f, now), std::max(0.f, peak));
+      t += b;
+    }
+    if (hit) {
+      const bool hdz = hit->kind.rfind("hdzero", 0) == 0;
+      std::snprintf(b, sizeof b, "\n%s %s, %.0f MHz: %s",
+                    hdz ? "HDZero" : hit->kind == "dji" ? "DJI" : hit->kind == "wifi" ? "Wi-Fi" : other ? "Digital" : "Analog",
+                    channel_name(hit->mhz, a.s.band).c_str(), hit->mhz, other ? "can't be watched" : "click to watch");
+      t += b;
+    }
+    ImGui::SetTooltip("%s", t.c_str());
+    if (a.sp_drag && ImGui::IsMouseReleased(0) && io.MouseDragMaxDistanceSqr[0] < 16) {
+      if (hit && !other) watch_from_spectrum(a, hit->mhz);
+      else if (!dji)  // an empty place: choose the channel nearest to it, and go on sweeping
+        for (const auto &c : analog_channels(a.s.band))
+          if (std::fabs(c.mhz - mhz) < 10) a.s.channel_mhz = c.mhz, a.s.save();
     }
   }
-  char title[80];
-  std::snprintf(title, sizeof title, "Spectrum %.0f-%.0f MHz   (passes: %d)", lo, hi, sp.value("sweeps", 0));
-  dl->AddText(ImVec2(g.a.x, area.a.y + 12), IM_COL32(220, 220, 230, 255), title);
+  char title[120];
+  std::snprintf(title, sizeof title, "Spectrum %.0f-%.0f MHz%s", lo, hi, a.sp_frozen ? "   FROZEN (Space to go on)" : "");
+  dl->AddText(ImVec2(g.a.x + 48, area.a.y + 86), a.sp_frozen ? IM_COL32(250, 170, 60, 255) : IM_COL32(140, 140, 150, 255), title);
+
+  // on top: the channel chosen, one down, one up, and how it stands
+  ImGui::SetNextWindowPos(ImVec2(g.a.x, area.a.y + 14));
+  ImGui::SetNextWindowSize(ImVec2(gw, 66));
+  ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
+  ImGui::Begin("spechead", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
+  ImGui::PopStyleVar();
+  const float bh = 60, bw = std::min(92.f, gw / 6);
+  const ImVec2 o = ImGui::GetCursorScreenPos();
+  if (ImGui::Button("CH  -", ImVec2(bw, bh))) spectrum_step(a, -1);
+  ImGui::SameLine(gw - 2 * bw - 8);
+  if (ImGui::Button("CH  +", ImVec2(bw, bh))) spectrum_step(a, 1);
+  ImGui::SameLine(gw - bw);
+  ImGui::PushStyleColor(ImGuiCol_Button, kAccent);
+  ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0, 0, 0, 1));
+  if (ImGui::Button("WATCH", ImVec2(bw, bh)) && a.s.channel_mhz > 0) a.go(App::TabChannel);  // (tunes to it)
+  ImGui::PopStyleColor(2);
+  if (a.s.channel_mhz > 0) {
+    ImDrawList *wl = ImGui::GetWindowDrawList();
+    ImFont *f = g_big ? g_big : ImGui::GetFont();
+    const float fs = 42;
+    const std::string n = channel_name(a.s.channel_mhz, a.s.band), m = std::to_string(a.s.channel_mhz) + " MHz";
+    const ImVec2 ns = f->CalcTextSizeA(fs, 1e4f, 0, n.c_str()), ms = f->CalcTextSizeA(fs, 1e4f, 0, m.c_str());
+    const float mid = (o.x + bw + o.x + gw - 2 * bw - 8) / 2, x = mid - (ns.x + ms.x + 34) / 2, y = o.y - 2;
+    wl->AddQuadFilled(ImVec2(x + 6, y + 3), ImVec2(x + ns.x + 24, y + 3), ImVec2(x + ns.x + 18, y + fs - 2), ImVec2(x, y + fs - 2),
+                      IM_COL32(224, 58, 47, 255));
+    wl->AddText(f, fs, ImVec2(x + 12, y + 1), IM_COL32(0, 0, 0, 255), n.c_str());
+    wl->AddText(f, fs, ImVec2(x + ns.x + 34, y + 1), IM_COL32(245, 245, 245, 255), m.c_str());
+    const float db = log.busy_db(a.s.channel_mhz);
+    const Air air = air_of(db);
+    char t[64];
+    if (air == Air::Unknown) std::snprintf(t, sizeof t, "Listening...");
+    else std::snprintf(t, sizeof t, "%s  -  %.0f dB", air == Air::Clear ? "CLEAR" : air == Air::Some ? "SOME NOISE" : "IN USE", std::max(0.f, db));
+    const ImVec2 ts = ImGui::CalcTextSize(t);
+    wl->AddText(ImVec2(mid - ts.x / 2, y + fs + 1), air_colour(air), t);
+  }
+  ImGui::End();
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -1389,7 +1722,8 @@ void keys(App &a) {
   if (ImGui::IsKeyPressed(ImGuiKey_Tab, false) || ImGui::IsKeyPressed(ImGuiKey_M, false)) a.panel = !a.panel;
   if (ImGui::IsKeyPressed(ImGuiKey_F, false)) toggle_fullscreen(a);
   if (ImGui::IsKeyPressed(ImGuiKey_Escape, false) && a.fullscreen) toggle_fullscreen(a);
-  if (ImGui::IsKeyPressed(ImGuiKey_P, false)) screenshot(a);
+  if (ImGui::IsKeyPressed(ImGuiKey_P, false) && a.tab != App::TabSpectrum) screenshot(a);
+  if (ImGui::IsKeyPressed(ImGuiKey_Space, false) && a.tab == App::TabSpectrum) a.sp_frozen = !a.sp_frozen;
   if (ImGui::IsKeyPressed(ImGuiKey_S, false) && a.open() && a.status.value("mode", "") != "scan") {
     a.go(App::TabChannel);
     start_scan(a);
@@ -1399,7 +1733,10 @@ void keys(App &a) {
     a.s.save();
   }
   if (ImGui::IsKeyPressed(ImGuiKey_R, false)) toggle_recording(a);
-  if (a.tab != App::TabSpectrum) {
+  if (a.tab == App::TabSpectrum) {
+    if (ImGui::IsKeyPressed(ImGuiKey_RightArrow)) spectrum_step(a, 1);
+    if (ImGui::IsKeyPressed(ImGuiKey_LeftArrow)) spectrum_step(a, -1);
+  } else {
     if (ImGui::IsKeyPressed(ImGuiKey_RightArrow)) step_channel(a, 1);
     if (ImGui::IsKeyPressed(ImGuiKey_LeftArrow)) step_channel(a, -1);
     if (ImGui::IsKeyPressed(ImGuiKey_UpArrow)) step_band(a, -1);
@@ -1459,6 +1796,9 @@ void run_script(App &a, double t, int fbw, int fbh, GLFWwindow *win) {
     else if (w == "tab=radio") a.go(App::TabRadio);
     else if (w == "full") toggle_fullscreen(a);
     else if (w == "snap") screenshot(a);
+    else if (w.rfind("zoom=", 0) == 0) set_zoom(a, std::atof(w.c_str() + 5), std::atof(w.c_str() + w.find('-') + 1));
+    else if (w == "line") a.s.sp_bars = !a.s.sp_bars;
+    else if (w == "freeze") a.sp_frozen = !a.sp_frozen;
     else if (w == "usbcheck") a.usb_check.start(now_s(), a.status);
     else if (w.rfind("watch=", 0) == 0) {
       const bool hdz = w.back() == 'h';
@@ -1637,6 +1977,7 @@ int main(int argc, char **argv) {
     if (a.open() && t - a.status_t > 0.25) {
       try { a.status = json::parse(a.radio->status_json()); } catch (...) {}
       a.status_t = t;
+      follow_usb(a, t);
       follow_radio(a);
       if (a.status.value("fallback", false)) remember_20(a, "it fell back from 40 MS/s");
       if (a.status.value("mode", "") == "watch" &&
@@ -1648,10 +1989,17 @@ int main(int argc, char **argv) {
       a.status = json::object();
       a.usb_check.cancel();
     }
-    if (a.open() && a.tab == App::TabSpectrum && t - a.spectrum_t > 0.2) {
-      const auto [lo, hi] = sweep_span(a);
-      try { a.spectrum = json::parse(a.radio->spectrum_json(lo * 1e6, hi * 1e6)); } catch (...) {}
+    if (a.open() && a.tab == App::TabSpectrum && t - a.spectrum_t > 0.1) {
       a.spectrum_t = t;
+      const auto [vl, vh] = view_span(a);
+      if (a.shown_tab == App::TabSpectrum && (vl != a.swept_lo || vh != a.swept_hi) && t - a.zoomed_t > .5) start_sweep(a);
+      const auto [lo, hi] = sweep_span(a);
+      if (!a.sp_frozen) try {
+        a.spectrum = json::parse(a.radio->spectrum_json(lo * 1e6, hi * 1e6));
+        std::vector<float> db;
+        for (const auto &v : a.spectrum.at("db")) db.push_back(v.is_number() ? v.get<float>() : NAN);
+        a.sp_log.feed(t, a.spectrum.at("first_mhz"), a.spectrum.at("bin_mhz"), db);
+      } catch (...) {}
     }
     auto_record(a, t);
     keep_awake(a.open() && t - g_pic.last_s < 5);  // (last_s: a torn read costs nothing here)

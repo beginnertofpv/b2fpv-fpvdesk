@@ -80,6 +80,12 @@ void Settings::load() {
   get(j, "osd", osd);
   get(j, "rate40", rate40);
   get(j, "auto20", auto20);
+  get(j, "sp_waterfall", sp_waterfall);
+  get(j, "sp_peak", sp_peak);
+  get(j, "sp_bars", sp_bars);
+  get(j, "sp_group", sp_group);
+  sp_group = std::clamp(sp_group, 2, 6);
+  get(j, "sp_raceband", sp_raceband);
   get(j, "diversity", diversity);
   diversity = std::clamp(diversity, 0, 2);
   get(j, "offset_tune", offset_tune);
@@ -98,7 +104,7 @@ void Settings::save() const {
             {"fit", int(fit)}, {"scale", scale}, {"stats", stats}, {"comb", comb}, {"smooth_lines", smooth_lines},
             {"low_latency", low_latency}, {"sharp_osd", sharp_osd}, {"hd", hd}, {"hold_torn", hold_torn}, {"auto_levels", auto_levels}, {"noise_filter", noise_filter},
             {"brightness", brightness}, {"contrast", contrast}, {"saturation", saturation}, {"mono", mono},
-            {"alarm", alarm}, {"auto_record", auto_record}, {"rate_hold", rate_hold}, {"obs", obs}, {"obs_lan", obs_lan}, {"obs_port", obs_port}, {"osd", osd}, {"rate40", rate40}, {"auto20", auto20}, {"diversity", diversity},
+            {"alarm", alarm}, {"auto_record", auto_record}, {"rate_hold", rate_hold}, {"obs", obs}, {"obs_lan", obs_lan}, {"obs_port", obs_port}, {"osd", osd}, {"rate40", rate40}, {"auto20", auto20}, {"sp_waterfall", sp_waterfall}, {"sp_peak", sp_peak}, {"sp_bars", sp_bars}, {"sp_group", sp_group}, {"sp_raceband", sp_raceband}, {"diversity", diversity},
             {"offset_tune", offset_tune}, {"blind_spot_repair", blind_spot_repair}, {"gain_auto", gain_auto},
             {"gain_db", gain_db}, {"marks", int(marks)}, {"dji_model", dji_model}};
   const std::string p = dir() + "/" + file_name();

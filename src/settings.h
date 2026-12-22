@@ -48,6 +48,11 @@ struct Settings {
   // spectrum
   SpecMarks marks = SpecMarks::Analog;
   int dji_model = 0;
+  bool sp_waterfall = true;  // the last minute under the trace
+  bool sp_bars = true;       // LED bars (else a line)
+  bool sp_peak = true;       // the peaks held
+  int sp_group = 3;          // pilots of the group planner
+  bool sp_raceband = false;  // it picks from Raceband alone
 
   void load();
   void save() const;

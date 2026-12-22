@@ -132,9 +132,10 @@ add_custom_command(OUTPUT ${EMBEDDED}
   DEPENDS ${EMBED_DEPS} ${CMAKE_CURRENT_SOURCE_DIR}/cmake/embed.cmake VERBATIM)
 add_library(fpvdesk_embedded STATIC ${EMBEDDED})
 
-set(FPVDESK_VERSION 0.4.0)
+set(FPVDESK_VERSION 0.5.0)
 set(APP_SOURCES src/main.cpp src/adapter.cpp src/bmp.cpp src/settings.cpp src/picture_filters.cpp src/usb_check.cpp
-    src/feed_server.cpp src/recorder.cpp src/instance.cpp src/window_mode.cpp)
+    src/feed_server.cpp src/recorder.cpp src/instance.cpp src/window_mode.cpp
+    src/spectrum_log.cpp)
 # (the .mm files build as C++ sources: clang knows them by name. Enabling OBJCXX would take GLFW's .m files too)
 # the H.264 writer: AVFoundation (Mac), Media Foundation (Windows), none elsewhere
 if(APPLE)
