@@ -85,6 +85,9 @@ It then stops working as Wi-Fi on that PC. To undo it: Device Manager → the ad
    **Record**, on the Channel tab, saves an MP4 (Movies/fpvDESK on a Mac, Videos\fpvDESK on Windows), by itself
    whenever there is a picture if you like. **Screenshot** saves a PNG beside them. The gauges show the signal, the
    frame rate and how much of the adapter's USB data arrives.
+
+   ![The Spectrum tab: a VTX on R8](docs/fpvdesk-spectrum-0-5.jpg)
+
 4. **Picture**: 4:3 or 16:9, size, torn-line hold, noise filter, sharp OSD, brightness and colour, the low signal
    alarm, and **Send the picture to OBS** (add a Browser source with the address it shows).
 5. **Radio**: gain, one antenna or both, tuning options, the adapter's state and the log folder. **USB check** tests
