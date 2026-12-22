@@ -341,6 +341,10 @@ struct App {
     return link_msg;
   }
   bool open() const { return link == Link::Open; }
+  // Auto's memory (settings' auto20). Read at each open, so that a watch going on is not retuned for it.
+  bool start20 = false;
+  double opened_t = -1e9;
+  int quick_stops = 0;  // opens in a row that followed one less than 30 s before: the stream does not live at 40
 };
 
 void link_loop(App &a) {
@@ -588,6 +592,14 @@ void open_folder(const std::string &dir) {
 #endif
 }
 
+// Auto starts at 20 MS/s from now on: every start at 40 would cost this computer lost data and stops first
+void remember_20(App &a, const char *why) {
+  if (a.s.auto20 || !a.s.rate40 || a.s.rate_hold) return;
+  KP_LOGI("radio: Auto will start at 20 MS/s from now on (%s)", why);
+  a.s.auto20 = true;
+  a.s.save();
+}
+
 // rewatch: start the watch again if a setting needs a retune to take effect
 void apply_all(App &a, bool rewatch) {
   if (!a.radio) return;
@@ -596,7 +608,8 @@ void apply_all(App &a, bool rewatch) {
                          : a.s.diversity == 2 ? kp::Diversity::Best
                                               : kp::Diversity::Off);
   a.radio->set_blind_spot_repair(a.s.blind_spot_repair);
-  bool changed = a.radio->set_watch_rate(a.s.rate40 ? 1 : 2, !a.s.rate_hold);
+  const bool auto_rate = a.s.rate40 && !a.s.rate_hold;
+  bool changed = a.radio->set_watch_rate(!a.s.rate40 || (auto_rate && a.start20) ? 2 : 1, !a.s.rate_hold);
   changed |= a.radio->set_gain(a.s.gain_auto ? -1.0 : double(a.s.gain_db));
   changed |= a.radio->set_offset_tuning(a.s.offset_tune);
   if (rewatch && changed && a.open() && a.status.value("mode", "") == "watch") watch_current(a, false);
@@ -1006,10 +1019,17 @@ void tab_radio(App &a) {
   changed |= ImGui::Checkbox("Off-centre tuning (no stripes from the chip's DC point)", &a.s.offset_tune);
   changed |= ImGui::Checkbox("Blind spot repair", &a.s.blind_spot_repair);
   const int r = segmented("rate", {"Auto", "40 MS/s", "20 MS/s"}, !a.s.rate40 ? 2 : a.s.rate_hold ? 1 : 0);
-  ImGui::TextDisabled("Auto: 40, down to 20 only if the USB port can't keep up.");
+  if (a.s.auto20 && a.s.rate40 && !a.s.rate_hold)
+    ImGui::TextWrapped("Auto: 20, because this USB port couldn't keep up with 40. Click Auto to try 40 again.");
+  else
+    ImGui::TextDisabled("Auto: 40, down to 20 only if the USB port can't keep up.");
   if (r >= 0) {
     a.s.rate40 = r != 2;
     a.s.rate_hold = r == 1;
+    const bool st20 = a.s.auto20 && r == 0;
+    a.s.auto20 = a.start20 = false;  // chosen anew: try 40 again
+    a.quick_stops = 0;
+    if (a.radio && st20) a.radio->set_watch_rate(2, true);  // (so that 40 is a change, which clears the fallback)
     changed = true;
   }
   if (changed) {
@@ -1605,6 +1625,10 @@ int main(int argc, char **argv) {
     const double t = now_s();
 
     if (a.just_opened.exchange(false)) {
+      a.quick_stops = t - a.opened_t < 30 ? a.quick_stops + 1 : 0;
+      a.opened_t = t;
+      if (a.quick_stops >= 2) remember_20(a, "the adapter keeps stopping at 40 MS/s");
+      a.start20 = a.s.auto20;
       apply_all(a, false);
       if (a.tab == App::TabSpectrum) start_sweep(a);
       else if (a.s.channel_mhz > 0) watch_current(a, true);
@@ -1614,6 +1638,7 @@ int main(int argc, char **argv) {
       try { a.status = json::parse(a.radio->status_json()); } catch (...) {}
       a.status_t = t;
       follow_radio(a);
+      if (a.status.value("fallback", false)) remember_20(a, "it fell back from 40 MS/s");
       if (a.status.value("mode", "") == "watch" &&
           a.signal.feed(t, float(a.status.value("snr_db", 0.0)), a.s.alarm))
         beep();

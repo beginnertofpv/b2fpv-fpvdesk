@@ -119,6 +119,8 @@ void UsbCheck::finish(double now_s, const json &st, const UsbCheckInfo &info) {
     _headline = "The USB link looks good";
     _advice = lock < 0.5 ? "The USB is fine. No steady picture, though: check the channel and the VTX."
                          : "Nothing lost: this port is a good one for the adapter.";
+    if (msps > 0 && msps < 30)
+      _advice += " (Checked at 20 MS/s, which is what the app is using here.)";
   }
   if (_strong && _verdict != Verdict::NoWatch)
     _advice += " Also: the signal is too strong (quad very close): move it a few feet away.";

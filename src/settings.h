@@ -35,6 +35,7 @@ struct Settings {
   // radio
   bool rate40 = true;       // analog watch at 40 MS/s (else 20)
   bool rate_hold = false;   // at 40: stay there however it goes (else down to 20 when the stream does not hold)
+  bool auto20 = false;      // Auto: this computer could not hold 40, so watches start at 20 (choosing Auto again retries)
   int diversity = 1;        // 0 off, 1 combine, 2 best (the radio's codes)
   bool offset_tune = true;
   bool blind_spot_repair = true;
