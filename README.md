@@ -78,10 +78,13 @@ It then stops working as Wi-Fi on that PC. To undo it: Device Manager → the ad
    seconds. The line under **B2FPV FPVDESK** tells you what's going on.
 2. **Channel**: pick a band and a channel, or hit **Scan**. On the very first run it scans by
    itself.
-3. **Spectrum**: a live sweep of the band, with DJI, HDZero and Wi-Fi labelled. Click an analog signal to
-   watch it.
-   **Record** saves an MP4 (Movies/fpvDESK on a Mac, Videos\fpvDESK on Windows), by itself whenever there is a
-   picture if you like. **Screenshot** saves a PNG beside them. **Signal** shows the last 30 seconds.
+3. **Spectrum**: what is on the air, live. LED bars or a line, a waterfall of the last minute, peak hold, freeze
+   (Space), zoom (scroll) and move (drag). It lists the analog signals it hears (click one to watch it), labels DJI,
+   HDZero and Wi-Fi, shows which channels are free, and picks channels for 2 to 6 pilots flying together. CH - and
+   CH + (or the arrow keys) choose a channel, WATCH tunes to it.
+   **Record**, on the Channel tab, saves an MP4 (Movies/fpvDESK on a Mac, Videos\fpvDESK on Windows), by itself
+   whenever there is a picture if you like. **Screenshot** saves a PNG beside them. The gauges show the signal, the
+   frame rate and how much of the adapter's USB data arrives.
 4. **Picture**: 4:3 or 16:9, size, torn-line hold, noise filter, sharp OSD, brightness and colour, the low signal
    alarm, and **Send the picture to OBS** (add a Browser source with the address it shows).
 5. **Radio**: gain, one antenna or both, tuning options, the adapter's state and the log folder. **USB check** tests

@@ -506,6 +506,19 @@ void set_zoom(App &a, double lo, double hi) {
   a.zoomed_t = now_s();
 }
 
+// Leave out the weak "carriers" on a strong transmitter's own skirts: 18 dB or more under one within 25 MHz
+void drop_skirts(json &spectrum) {
+  json &c = spectrum.at("carriers");
+  json kept = json::array();
+  for (const auto &x : c) {
+    bool skirt = false;
+    for (const auto &y : c)
+      skirt |= std::fabs(y.value("mhz", 0.0) - x.value("mhz", 0.0)) < 25 && y.value("snr", 0.0) >= x.value("snr", 0.0) + 18;
+    if (!skirt) kept.push_back(x);
+  }
+  c = std::move(kept);
+}
+
 // Sweep the part shown alone: a narrower one comes round faster
 void start_sweep(App &a) {
   if (!a.open()) return;
@@ -1998,6 +2011,7 @@ int main(int argc, char **argv) {
         a.spectrum = json::parse(a.radio->spectrum_json(lo * 1e6, hi * 1e6));
         std::vector<float> db;
         for (const auto &v : a.spectrum.at("db")) db.push_back(v.is_number() ? v.get<float>() : NAN);
+        drop_skirts(a.spectrum);
         a.sp_log.feed(t, a.spectrum.at("first_mhz"), a.spectrum.at("bin_mhz"), db);
       } catch (...) {}
     }
