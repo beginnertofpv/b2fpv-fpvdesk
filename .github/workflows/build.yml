@@ -29,18 +29,60 @@ jobs:
         with:
           name: fpvDESK-mac
           path: fpvDESK-mac.zip
+  # wdi-simple.exe (libwdi, the library behind Zadig) for the installer's driver setup, built from source on Windows.
+  # If this fails the installer is still made, pointing to Zadig instead.
+  driver:
+    runs-on: windows-latest
+    continue-on-error: true
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: false
+          install: >-
+            git autoconf automake libtool make
+            mingw-w64-ucrt-x86_64-gcc
+      - name: libwdi and Microsoft's WDK 8 redistributable (WinUSB co-installers)
+        shell: pwsh
+        run: |
+          git clone --depth 1 https://github.com/pbatard/libwdi.git build/libwdi-src
+          Invoke-WebRequest -Uri "https://go.microsoft.com/fwlink/p/?LinkID=253170" -OutFile wdfcoinstaller.msi
+          $t = Join-Path $PWD "build\wdk8"
+          Start-Process msiexec.exe -Wait -ArgumentList "/a", "wdfcoinstaller.msi", "/qn", "TARGETDIR=$t"
+          Get-ChildItem -Recurse "build\wdk8" -Filter "winusbcoinstaller2.dll" | Select-Object -ExpandProperty FullName
+      - name: Build wdi-simple
+        run: scripts/build-libwdi.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wdi
+          path: build/wdi/
   windows:
+    needs: [driver]
+    if: always()
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - name: Tools
-        run: sudo apt-get update -q && sudo apt-get install -y -q g++-mingw-w64-x86-64-posix ninja-build pkg-config zip
+        run: sudo apt-get update -q && sudo apt-get install -y -q g++-mingw-w64-x86-64-posix ninja-build pkg-config zip nsis
       - name: Build
         run: scripts/build-windows.sh
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: wdi
+          path: build/wdi
+      - name: Installer
+        run: scripts/build-installer.sh build/wdi
       - uses: actions/upload-artifact@v4
         with:
           name: fpvDESK-windows
-          path: dist/fpvDESK-windows-x64.zip
+          path: |
+            dist/fpvDESK-windows-x64.zip
+            dist/fpvDESK-windows-setup.exe
   release:
     needs: [mac, windows]
     if: always() && needs.windows.result == 'success' && (startsWith(github.ref, 'refs/tags/') || inputs.version != '')
@@ -56,14 +98,17 @@ jobs:
           target_commitish: ${{ github.sha }}
           files: |
             fpvDESK-mac.zip
+            fpvDESK-windows-setup.exe
             fpvDESK-windows-x64.zip
           body: |
             **fpvDESK by B2FPV**: analog FPV video on your computer, with a cheap RTL8812BU USB Wi-Fi adapter.
 
             - **Mac** (Apple Silicon and Intel, macOS 12+): download **fpvDESK-mac.zip**, unzip, drag fpvDESK into
               Applications. The first time, macOS blocks it: System Settings -> Privacy & Security -> Open Anyway.
-            - **Windows** (10/11, 64-bit): download **fpvDESK-windows-x64.zip**, unzip, run fpvDESK.exe. Once per PC
-              the adapter needs the WinUSB driver (Zadig): the README inside the zip shows how.
+            - **Windows** (10/11, 64-bit): download **fpvDESK-windows-setup.exe** and run it with the adapter
+              plugged in: it installs fpvDESK and sets up the adapter's driver (no Zadig). Windows may warn about an
+              unknown publisher: More info -> Run anyway. (**fpvDESK-windows-x64.zip**: the app alone, no installer;
+              the adapter then needs the WinUSB driver from Zadig, as its README says.)
 
             **Test version.** Please open an issue saying which computer you have and whether you got a picture,
             with fpvdesk.log (Radio tab -> Open the log folder).
