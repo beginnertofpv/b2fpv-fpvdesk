@@ -23,6 +23,8 @@ struct Settings {
   bool smooth_lines = true;
   bool low_latency = true;  // pictures drawn in strips as they are decoded
   bool osd = true;          // HDZero's OSD
+  bool sharp_osd = true;    // colour faded out at sharp steps (picture_filters.h)
+  bool hd = false;          // still parts blended with the last picture (picture_filters.h)
   // radio
   bool rate40 = true;       // analog watch at 40 MS/s (else 20)
   int diversity = 1;        // 0 off, 1 combine, 2 best (the radio's codes)

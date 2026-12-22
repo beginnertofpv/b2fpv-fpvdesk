@@ -33,7 +33,9 @@
 #include "json.hpp"
 #include "log.h"
 #include "radio.h"
+#include "picture_filters.h"
 #include "settings.h"
+#include "usb_check.h"
 #include "video.h"
 
 // Windows last: its headers define near, far, NEAR and FAR, names the receiver uses
@@ -173,11 +175,26 @@ void log_sink(kp::LogLevel l, const char *line) {
   }
 }
 
+// Something is on the channel but no steady picture comes through: "Weak signal", not "No signal" (after Play RX).
+// The watch's SNR in dB: noise alone sits near 0; a carrier the decoder cannot hold yet shows a few dB.
+constexpr double kWeakSnrDb = 6;
+constexpr double kWeakLockedSnrDb = 10;  // a picture holding on, but this close to the noise: it will break up
+bool weak_signal(const json &st) {
+  if (st.value("mode", "") != "watch") return false;
+  const bool locked = st.contains("video") && st["video"].value("locked", false);
+  const double snr = st.value("snr_db", 0.0);
+  return locked ? snr < kWeakLockedSnrDb : snr >= kWeakSnrDb;
+}
+
 // ---------------------------------------------------------------------------------------------------------------
 // The picture: the radio's frames (on its decode thread) into a buffer the window uploads
 
+std::atomic<bool> g_sharp_osd{true}, g_hd{false};  // Settings::sharp_osd, hd (the UI thread sets them)
+
 struct Picture {
   std::mutex m;
+  Denoise denoise;
+  std::vector<uint8_t> was;  // a row as last shown (HD)
   std::vector<uint8_t> px;
   int w = 0, h = 0;
   uint64_t version = 0;      // bumped by every frame (or strip)
@@ -193,13 +210,26 @@ struct Picture {
     }
     const size_t row = size_t(w) * 4;
     const int y0 = std::clamp(f.y0, 0, h), y1 = std::clamp(f.y1, 0, h);
-    if (y1 > y0) std::memcpy(px.data() + row * y0, f.data + row * y0, row * (y1 - y0));
+    const bool hd = g_hd.load(std::memory_order_relaxed) && finished > 0;
+    const bool sharp = g_sharp_osd.load(std::memory_order_relaxed);
+    for (int y = y0; y < y1; y++) {
+      uint8_t *dst = px.data() + row * y;
+      if (hd) was.assign(dst, dst + row);
+      std::memcpy(dst, f.data + row * y, row);
+      if (hd) denoise.row(dst, was.data(), w);
+      if (sharp) sharp_osd_row(dst, y > 0 ? dst - row : nullptr, w);
+    }
     version++;
-    if (f.finished()) finished++;
+    if (f.finished()) {
+      finished++;
+      if (hd) denoise.frame_done();
+    }
     last_s = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
   }
   void clear() {
     std::lock_guard<std::mutex> l(m);
+    denoise.reset();
+    finished = 0;
     w = h = 0;
     px.clear();
     version++;
@@ -227,6 +257,8 @@ struct App {
   std::mutex msg_m;
   std::string link_msg;     // what the link thread says (under msg_m)
   std::string adapter_name;
+  std::string adapter_where;  // "bus 1 port 2" (for the USB check's report)
+  UsbCheck usb_check;
   std::atomic<bool> quit{false};
   std::atomic<bool> just_opened{false};  // the UI thread applies the settings and starts the watch
   std::thread link_thread;
@@ -288,6 +320,7 @@ void link_loop(App &a) {
       KP_LOGI("adapter: %s on bus %d port %s, %s", ad.name().c_str(), ad.bus, ad.port.c_str(),
               ad.usb3 ? "USB 3" : "USB 2");
     a.adapter_name = ad.name();
+    a.adapter_where = "bus " + std::to_string(ad.bus) + " port " + ad.port;
     if (!ad.usb3 && ad.rtl_pid == 0xb812 && switch_tries < 2) {
       a.link = Link::Switching;
       a.say("Switching " + ad.name() + " to USB 3...");
@@ -370,6 +403,8 @@ void start_sweep(App &a) {
 }
 
 void apply_picture(App &a) {
+  g_sharp_osd = a.s.sharp_osd;
+  g_hd = a.s.hd;
   kp::PictureOpts p;
   p.comb = a.s.comb;
   p.smooth_lines = a.s.smooth_lines;
@@ -506,7 +541,8 @@ std::pair<std::string, ImU32> status_line(App &a) {
     const std::string name = (hdz ? "HDZero " : "") + channel_name(mhz, a.s.band);
     const bool locked = st.contains("video") && st["video"].value("locked", false);
     if (g_too_strong) return {"Signal too strong: move the quad a few feet from the adapter, or lower its VTX power", kWarn};
-    std::snprintf(b, sizeof b, "%s %s (%.0f MHz)", locked ? "Watching" : "No picture on", name.c_str(), mhz);
+    std::snprintf(b, sizeof b, "%s %s (%.0f MHz)",
+                  weak_signal(st) ? "Weak signal on" : locked ? "Watching" : "No picture on", name.c_str(), mhz);
     return {b, locked ? kLive : kWarn};
   }
   return {"Ready: pick a channel or press Scan", kIdle};
@@ -669,8 +705,12 @@ void tab_picture(App &a) {
   pic |= ImGui::Checkbox("Comb filter (sharper, no colour fringes)", &a.s.comb);
   pic |= ImGui::Checkbox("Smooth lines (no stair-steps or shimmer)", &a.s.smooth_lines);
   pic |= ImGui::Checkbox("Low latency (draw each field as it decodes)", &a.s.low_latency);
+  pic |= ImGui::Checkbox("Sharp OSD (crisp OSD text, no rainbow edges)", &a.s.sharp_osd);
+  pic |= ImGui::Checkbox("HD (steadier picture, less noise)", &a.s.hd);
   section("Overlay");
   changed |= ImGui::Checkbox("Status pill over the picture  (I)", &a.s.stats);
+  g_sharp_osd = a.s.sharp_osd;
+  g_hd = a.s.hd;
   if (pic && a.radio) apply_picture(a);
   if (changed || pic) a.s.save();
 }
@@ -716,6 +756,27 @@ void tab_radio(App &a) {
     ImGui::Text("Dropped: %lld   restarts: %lld", (long long)st.value("dropped", 0LL),
                 (long long)st.value("restarts", 0LL));
     if (st.value("fallback", false)) ImGui::TextColored(ImVec4(1, .6f, .2f, 1), "Fell back to 20 MS/s");
+  }
+  section("USB check");
+  UsbCheck &chk = a.usb_check;
+  if (chk.running()) {
+    ImGui::ProgressBar(float(chk.progress(now_s())), ImVec2(-1, 0), "Checking... keep the quad powered");
+    if (ImGui::Button("Cancel")) chk.cancel();
+  } else {
+    ImGui::BeginDisabled(!a.open());
+    if (ImGui::Button("Check the USB (20 s)")) chk.start(now_s(), a.status);
+    ImGui::EndDisabled();
+    if (!chk.done()) ImGui::TextDisabled("Watch a channel, then run this to test the adapter and port.");
+  }
+  if (chk.done() && !chk.running()) {
+    const ImVec4 col = chk.verdict() == UsbCheck::Verdict::Good   ? ImVec4(.35f, .85f, .45f, 1)
+                       : chk.verdict() == UsbCheck::Verdict::Fair ? ImVec4(1, .75f, .25f, 1)
+                                                                  : ImVec4(1, .45f, .35f, 1);
+    ImGui::TextColored(col, "%s", chk.headline().c_str());
+    ImGui::TextWrapped("%s", chk.advice().c_str());
+    if (ImGui::Button("Copy report")) ImGui::SetClipboardText(chk.report().c_str());
+    ImGui::SameLine();
+    ImGui::TextDisabled("paste it in the B2FPV group if you need help");
   }
   ImGui::Dummy(ImVec2(0, 4));
   if (ImGui::Button("Open the log folder")) {
@@ -767,7 +828,9 @@ void draw_picture(App &a, GLuint tex, int tw, int th, Rect area) {
     dl->AddImage((ImTextureID)(intptr_t)tex, ImVec2(c.x - w / 2, c.y - h / 2), ImVec2(c.x + w / 2, c.y + h / 2));
     dl->PopClipRect();
   } else {
-    const char *msg = a.link == Link::Open ? (a.status.value("mode", "") == "scan" ? "Scanning..." : "No signal")
+    const char *msg = a.link == Link::Open ? (a.status.value("mode", "") == "scan" ? "Scanning..."
+                                              : weak_signal(a.status)                ? "Weak signal"
+                                                                                     : "No signal")
                                            : "No adapter";
     if (a.link == Link::Opening || a.link == Link::Switching) msg = "Starting...";
     ImFont *f = g_big ? g_big : ImGui::GetFont();
@@ -797,7 +860,7 @@ void draw_picture(App &a, GLuint tex, int tw, int th, Rect area) {
     std::string fmt = hdz ? st.contains("hdz") ? st["hdz"].value("mode", "") : "" : v.value("std", "");
     std::snprintf(line, sizeof line, "%s%s  %.0f MHz   SNR %.0f dB   %.0f fps   %s%s", hdz ? "HDZero " : "",
                   channel_name(mhz, a.s.band).c_str(), mhz, st.value("snr_db", 0.0), v.value("fps", 0.0),
-                  locked ? fmt.c_str() : "no lock", g_too_strong ? "   TOO STRONG: move the quad back" : "");
+                  weak_signal(st) ? "weak signal" : locked ? fmt.c_str() : "no lock", g_too_strong ? "   TOO STRONG: move the quad back" : "");
     const ImVec2 ts = ImGui::CalcTextSize(line);
     const ImVec2 p(area.a.x + 14, area.a.y + 14);
     dl->AddRectFilled(p, ImVec2(p.x + ts.x + 34, p.y + ts.y + 12), IM_COL32(0, 0, 0, 170), 100);
@@ -1062,6 +1125,7 @@ void run_script(App &a, double t, int fbw, int fbh, GLFWwindow *win) {
     else if (w == "tab=spectrum") a.go(App::TabSpectrum);
     else if (w == "tab=picture") a.go(App::TabPicture);
     else if (w == "tab=radio") a.go(App::TabRadio);
+    else if (w == "usbcheck") a.usb_check.start(now_s(), a.status);
     else if (w.rfind("watch=", 0) == 0) {
       const bool hdz = w.back() == 'h';
       pick_channel(a, std::atoi(w.c_str() + 6), hdz);
@@ -1147,6 +1211,8 @@ int main(int argc, char **argv) {
   if (argc > 1 && std::strcmp(argv[1], "--usb3-switch") == 0) return usb3_switch_helper(argc, argv);
   App a;
   a.s.load();
+  g_sharp_osd = a.s.sharp_osd;
+  g_hd = a.s.hd;
   {
     std::lock_guard<std::mutex> lk(g_log_m);
     g_log = std::fopen((Settings::dir() + "/fpvdesk.log").c_str(), "a");
@@ -1228,8 +1294,11 @@ int main(int argc, char **argv) {
       try { a.status = json::parse(a.radio->status_json()); } catch (...) {}
       a.status_t = t;
       follow_radio(a);
+      if (a.usb_check.running())
+        a.usb_check.feed(t, a.status, {FPVDESK_VERSION, a.adapter_name, a.adapter_where, g_too_strong.load()});
     } else if (!a.open()) {
       a.status = json::object();
+      a.usb_check.cancel();
     }
     if (a.open() && a.tab == App::TabSpectrum && t - a.spectrum_t > 0.2) {
       const auto [lo, hi] = sweep_span(a);

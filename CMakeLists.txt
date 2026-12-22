@@ -119,7 +119,7 @@ add_custom_command(OUTPUT ${EMBEDDED}
 add_library(fpvdesk_embedded STATIC ${EMBEDDED})
 
 set(FPVDESK_VERSION 0.3.0)
-set(APP_SOURCES src/main.cpp src/adapter.cpp src/bmp.cpp src/settings.cpp)
+set(APP_SOURCES src/main.cpp src/adapter.cpp src/bmp.cpp src/settings.cpp src/picture_filters.cpp src/usb_check.cpp)
 function(fpvdesk_app target)
   target_include_directories(${target} PRIVATE src third_party/json ${N}/radio)
   target_link_libraries(${target} PRIVATE fpvdroid_dsp hdz_headers wsdrcore imgui fpvdesk_embedded Threads::Threads)
