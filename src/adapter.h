@@ -4,6 +4,7 @@
 #pragma once
 #include <cstdint>
 #include <string>
+#include <vector>
 
 namespace fpvdesk {
 
@@ -18,7 +19,8 @@ struct Adapter {
 };
 
 // The first supported adapter on the bus (none: present false). Quick; opens nothing.
-Adapter find_adapter();
+Adapter find_adapter();                // the first one
+std::vector<Adapter> find_adapters();  // every one plugged in, by bus and port
 
 // Ask the adapter to come back as a USB 3 device (it re-enumerates: look for it again in 1-3 s).
 // Returns what happened, for the status line; *requested: a switch was written.

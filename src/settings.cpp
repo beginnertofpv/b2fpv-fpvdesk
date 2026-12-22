@@ -6,6 +6,7 @@
 #include <filesystem>
 #include <fstream>
 
+#include "instance.h"
 #include "json.hpp"
 
 namespace fpvdesk {
@@ -30,12 +31,18 @@ std::string Settings::dir() {
   return d.string();
 }
 
+// window 1: settings.json; another window (instance.h): settings-2.json ...
+std::string Settings::file_name() {
+  return window_number() == 1 ? "settings.json" : "settings-" + std::to_string(window_number()) + ".json";
+}
+
 template <class T> static void get(const json &j, const char *k, T &v) {
   if (auto it = j.find(k); it != j.end()) try { v = it->get<T>(); } catch (...) {}
 }
 
 void Settings::load() {
-  std::ifstream f(dir() + "/settings.json");
+  obs_port = 8095 + window_number() - 1;  // each window its own, unless its settings say
+  std::ifstream f(dir() + "/" + file_name());
   if (!f) return;
   json j;
   try { f >> j; } catch (...) { return; }
@@ -81,7 +88,7 @@ void Settings::save() const {
             {"low_latency", low_latency}, {"sharp_osd", sharp_osd}, {"hd", hd}, {"obs", obs}, {"obs_lan", obs_lan}, {"obs_port", obs_port}, {"osd", osd}, {"rate40", rate40}, {"diversity", diversity},
             {"offset_tune", offset_tune}, {"blind_spot_repair", blind_spot_repair}, {"gain_auto", gain_auto},
             {"gain_db", gain_db}, {"marks", int(marks)}, {"dji_model", dji_model}};
-  const std::string p = dir() + "/settings.json";
+  const std::string p = dir() + "/" + file_name();
   std::ofstream f(p + ".tmp");
   f << j.dump(2);
   f.close();

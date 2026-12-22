@@ -35,14 +35,15 @@ struct Settings {
   // OBS feed (feed_server.h)
   bool obs = false;
   bool obs_lan = false;     // other computers too, not just this one
-  int obs_port = 8095;
+  int obs_port = 8095;      // window N: 8095 + N - 1 unless set
   // spectrum
   SpecMarks marks = SpecMarks::Analog;
   int dji_model = 0;
 
   void load();
   void save() const;
-  static std::string dir();  // ~/Library/Application Support/fpvDESK (macOS), ~/.config/fpvdesk elsewhere
+  static std::string dir();
+  static std::string file_name();  // settings.json, or settings-N.json for window N (instance.h)  // ~/Library/Application Support/fpvDESK (macOS), ~/.config/fpvdesk elsewhere
 };
 
 }  // namespace fpvdesk

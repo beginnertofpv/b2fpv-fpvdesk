@@ -74,7 +74,19 @@ endif()
 file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/thread_placement_port.cpp "${KP_TP}")
 set(KP_PLACEMENT ${CMAKE_CURRENT_BINARY_DIR}/thread_placement_port.cpp)
 set_source_files_properties(${KP_PLACEMENT} PROPERTIES INCLUDE_DIRECTORIES "${N}/radio;${CMAKE_CURRENT_SOURCE_DIR}/src")
-set(KP_RADIO_SOURCES ${N}/radio/radio.cpp ${N}/radio/radio_status.cpp
+# radio.cpp is fpvDROID's: a copy that opens the adapter this window was given (several adapters, one window each:
+# src/open_target.h) instead of the first one on the bus
+file(READ ${N}/radio/radio.cpp KP_RADIO_CPP)
+string(REPLACE "rx->open(wsdr::kPid8812bu, s, -1, {}, fd);"
+               "rx->open(wsdr::kPid8812bu, s, fpvdesk::open_target_bus(), fpvdesk::open_target_port(), fd);"
+               KP_RADIO_CPP "${KP_RADIO_CPP}")
+if(NOT KP_RADIO_CPP MATCHES "open_target_bus")
+  message(FATAL_ERROR "fpvDROID's radio.cpp changed: update the open() replacement in CMakeLists.txt")
+endif()
+file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/radio_port.cpp "#include \"open_target.h\"\n${KP_RADIO_CPP}")
+set_source_files_properties(${CMAKE_CURRENT_BINARY_DIR}/radio_port.cpp PROPERTIES
+                            INCLUDE_DIRECTORIES "${N}/radio;${CMAKE_CURRENT_SOURCE_DIR}/src")
+set(KP_RADIO_SOURCES ${CMAKE_CURRENT_BINARY_DIR}/radio_port.cpp ${N}/radio/radio_status.cpp
     ${N}/radio/radio_watch.cpp ${N}/radio/analog_gain.cpp ${N}/radio/blind_spot_repair.cpp ${N}/radio/combine.cpp ${N}/radio/fallback_policy.cpp ${N}/radio/frame_gate.cpp
     ${N}/radio/gain_control.cpp
     ${N}/radio/pilots.cpp ${N}/radio/recording.cpp ${N}/radio/scan.cpp ${N}/radio/steps.cpp ${N}/radio/sweep.cpp
@@ -120,7 +132,7 @@ add_library(fpvdesk_embedded STATIC ${EMBEDDED})
 
 set(FPVDESK_VERSION 0.3.0)
 set(APP_SOURCES src/main.cpp src/adapter.cpp src/bmp.cpp src/settings.cpp src/picture_filters.cpp src/usb_check.cpp
-    src/feed_server.cpp src/recorder.cpp)
+    src/feed_server.cpp src/recorder.cpp src/instance.cpp)
 # the H.264 writer: AVFoundation (Mac), Media Foundation (Windows), none elsewhere
 if(APPLE)
   enable_language(OBJCXX)

@@ -3,6 +3,7 @@
 
 #include <libusb.h>
 
+#include <algorithm>
 #include <csignal>
 #include <cstdio>
 #include <cstdlib>
@@ -46,17 +47,18 @@ static std::string port_path(libusb_device *d) {
   return s;
 }
 
-Adapter find_adapter() {
-  Adapter a;
+std::vector<Adapter> find_adapters() {
+  std::vector<Adapter> out;
   libusb_context *ctx = nullptr;
-  if (libusb_init(&ctx) != 0) return a;
+  if (libusb_init(&ctx) != 0) return out;
   libusb_device **list = nullptr;
   const ssize_t n = libusb_get_device_list(ctx, &list);
-  for (ssize_t i = 0; i < n && !a.present; i++) {
+  for (ssize_t i = 0; i < n; i++) {
     libusb_device_descriptor dd{};
     if (libusb_get_device_descriptor(list[i], &dd) != 0) continue;
     const uint16_t rtl = wsdr::realtek_pid(dd.idVendor, dd.idProduct);
     if (rtl != wsdr::kPid8812bu && rtl != wsdr::kPid8812cu && rtl != wsdr::kPid8812eu) continue;
+    Adapter a;
     a.present = true;
     a.vid = dd.idVendor;
     a.pid = dd.idProduct;
@@ -64,10 +66,20 @@ Adapter find_adapter() {
     a.bus = libusb_get_bus_number(list[i]);
     a.port = port_path(list[i]);
     a.usb3 = libusb_get_device_speed(list[i]) >= LIBUSB_SPEED_SUPER;
+    out.push_back(a);
   }
   if (list) libusb_free_device_list(list, 1);
   libusb_exit(ctx);
-  return a;
+  // the same order every time (the bus's list isn't): by bus, then port
+  std::sort(out.begin(), out.end(), [](const Adapter &x, const Adapter &y) {
+    return x.bus != y.bus ? x.bus < y.bus : x.port < y.port;
+  });
+  return out;
+}
+
+Adapter find_adapter() {
+  const auto all = find_adapters();
+  return all.empty() ? Adapter{} : all.front();
 }
 
 // The switch ends with the adapter dropping off the bus on purpose. On macOS libusb can then wait for ever while it

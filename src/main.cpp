@@ -19,6 +19,7 @@
 #include <cstring>
 #include <ctime>
 #include <filesystem>
+#include <map>
 #include <mutex>
 #include <optional>
 #include <string>
@@ -37,6 +38,8 @@
 #include "feed_server.h"
 #include "frame_tap.h"
 #include "recorder.h"
+#include "instance.h"
+#include "open_target.h"
 #include "settings.h"
 #include "usb_check.h"
 #include "video.h"
@@ -263,6 +266,7 @@ struct App {
   std::string link_msg;     // what the link thread says (under msg_m)
   std::string adapter_name;
   std::string adapter_where;  // "bus 1 port 2" (for the USB check's report)
+  std::atomic<int> adapters_seen{0};  // plugged in, this window's or not
   UsbCheck usb_check;
   FeedServer feed{g_tap};
   Recorder rec{g_tap};
@@ -300,6 +304,7 @@ struct App {
 };
 
 void link_loop(App &a) {
+  std::map<std::string, double> busy_until;  // "bus:port" -> when to try it again
   int switch_tries = 0;
   double retry_at = 0;
   while (!a.quit) {
@@ -317,10 +322,21 @@ void link_loop(App &a) {
     }
     if (now_s() < retry_at) continue;
 #ifndef FPVDESK_SIMULATED
-    const Adapter ad = find_adapter();
+    // the first adapter no other fpvDESK window is using (one found busy is left alone for a while)
+    const auto all = find_adapters();
+    a.adapters_seen = int(all.size());
+    Adapter ad;
+    for (const auto &c : all) {
+      const auto b = busy_until.find(std::to_string(c.bus) + ":" + c.port);
+      if (b == busy_until.end() || now_s() > b->second) {
+        ad = c;
+        break;
+      }
+    }
     if (!ad.present) {
       a.link = Link::Searching;
-      a.say("");
+      a.say(all.empty() ? "" : all.size() == 1 ? "The adapter is in use by another fpvDESK window: plug in another one"
+                                               : "Every adapter is in use by another fpvDESK window: plug in another one");
       switch_tries = 0;
       continue;
     }
@@ -348,6 +364,9 @@ void link_loop(App &a) {
 #endif
     a.link = Link::Opening;
     a.say("Starting the radio...");
+#ifndef FPVDESK_SIMULATED
+    set_open_target(ad.bus, ad.port);
+#endif
     try {
       a.radio->open(-1);
       a.link = Link::Open;
@@ -355,6 +374,14 @@ void link_loop(App &a) {
       a.just_opened = true;
     } catch (const std::exception &e) {
       KP_LOGE("open failed: %s", e.what());
+#ifndef FPVDESK_SIMULATED
+      if (std::strstr(e.what(), "busy")) {  // another fpvDESK window has it: try the next one at once
+        busy_until[std::to_string(ad.bus) + ":" + ad.port] = now_s() + 15;
+        KP_LOGI("adapter: bus %d port %s is in use by another window", ad.bus, ad.port.c_str());
+        a.link = Link::Searching;
+        continue;
+      }
+#endif
       a.link = Link::Failed;
       std::string m = std::string("Could not start the adapter: ") + (e.what()[0] ? e.what() : "unknown error");
 #ifdef _WIN32
@@ -840,6 +867,14 @@ void tab_radio(App &a) {
                 (long long)st.value("restarts", 0LL));
     if (st.value("fallback", false)) ImGui::TextColored(ImVec4(1, .6f, .2f, 1), "Fell back to 20 MS/s");
   }
+#ifndef FPVDESK_SIMULATED
+  if (a.adapters_seen > 1 || window_number() > 1) {
+    section("More adapters");
+    ImGui::TextWrapped("%d adapters plugged in. Each one gets its own fpvDESK window, with its own channel.",
+                       a.adapters_seen.load());
+    if (ImGui::Button("Open another receiver window")) open_another_window();
+  }
+#endif
   section("USB check");
   UsbCheck &chk = a.usb_check;
   if (chk.running()) {
@@ -1304,15 +1339,17 @@ void load_fonts(float px, float global) {
 int main(int argc, char **argv) {
   if (argc > 1 && std::strcmp(argv[1], "--usb3-switch") == 0) return usb3_switch_helper(argc, argv);
   App a;
+  claim_window_number(Settings::dir());  // before the settings: each window has its own
   a.s.load();
   apply_feed(a);
   g_sharp_osd = a.s.sharp_osd;
   g_hd = a.s.hd;
   {
     std::lock_guard<std::mutex> lk(g_log_m);
-    g_log = std::fopen((Settings::dir() + "/fpvdesk.log").c_str(), "a");
+    const std::string logname = window_number() == 1 ? "fpvdesk.log" : "fpvdesk-" + std::to_string(window_number()) + ".log";
+    g_log = std::fopen((Settings::dir() + "/" + logname).c_str(), "a");
     if (const char *home = std::getenv("HOME"); home && fs::is_directory(std::string(home) + "/fpvDESK"))
-      g_log2 = std::fopen((std::string(home) + "/fpvDESK/fpvdesk.log").c_str(), "a");
+      g_log2 = std::fopen((std::string(home) + "/fpvDESK/" + logname).c_str(), "a");
   }
   kp::set_log_sink(log_sink);
   KP_LOGI("fpvDESK " FPVDESK_VERSION " starting");
@@ -1339,7 +1376,8 @@ int main(int argc, char **argv) {
 #ifdef __APPLE__
   glfwWindowHint(GLFW_COCOA_RETINA_FRAMEBUFFER, GL_TRUE);
 #endif
-  GLFWwindow *win = glfwCreateWindow(a.win_w, a.win_h, "fpvDESK  |  B2FPV", nullptr, nullptr);
+  const std::string title = "fpvDESK" + window_suffix() + "  |  B2FPV";
+  GLFWwindow *win = glfwCreateWindow(a.win_w, a.win_h, title.c_str(), nullptr, nullptr);
   if (!win) return 1;
   glfwSetWindowSizeLimits(win, 800, 520, GLFW_DONT_CARE, GLFW_DONT_CARE);
   glfwMakeContextCurrent(win);
