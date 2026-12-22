@@ -7,6 +7,8 @@ adapter into a Mac or a Windows PC and fpvDESK turns it into a 5.8 GHz receiver 
 colour). It has a channel scanner and a spectrum analyser that shows what's on
 the air.
 
+![fpvDESK showing a quad's live analog video](docs/fpvdesk-live-0-5.jpg)
+
 Made by [Beginner to FPV](https://b2fpv.com). Quick-start page on our site: **[b2fpv.com/pages/fpvdesk](https://b2fpv.com/pages/fpvdesk)**. The receiver inside, the bit that does the actual radio magic, is
 [fpvDROID](https://github.com/Auburn/fpvDROID) by Auburn, its analog half. fpvDESK is **analog only**: HDZero is
 not in it. Windows USB fixes come from
@@ -15,7 +17,7 @@ check and Windows installer. The picture controls, screenshots, signal alarm, au
 [FPV_Snowcatcher](https://github.com/Astro-Pete/fpv-snowcatcher) by Astro-Pete. All GPL-2.0, like this.
 
 > **Early days.** Tested so far: a MacBook Air (Apple Silicon) with an RTL8812BU adapter, solid analog colour
-> at 60 fields a second with no dropouts. Windows and the web version build fine but haven't had many testers
+> at 60 fields a second. Windows and the web version build fine but haven't had many testers
 > yet. Try it and [open an issue](../../issues) with which computer you have and whether you got a picture.
 > Attach `fpvdesk.log` (Radio tab → *Open the log folder*).
 
