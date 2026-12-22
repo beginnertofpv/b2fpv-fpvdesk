@@ -135,9 +135,9 @@ add_library(fpvdesk_embedded STATIC ${EMBEDDED})
 set(FPVDESK_VERSION 0.4.0)
 set(APP_SOURCES src/main.cpp src/adapter.cpp src/bmp.cpp src/settings.cpp src/picture_filters.cpp src/usb_check.cpp
     src/feed_server.cpp src/recorder.cpp src/instance.cpp src/window_mode.cpp)
+# (the .mm files build as C++ sources: clang knows them by name. Enabling OBJCXX would take GLFW's .m files too)
 # the H.264 writer: AVFoundation (Mac), Media Foundation (Windows), none elsewhere
 if(APPLE)
-  enable_language(OBJCXX)
   list(APPEND APP_SOURCES src/h264_file_mac.mm src/window_mode_mac.mm)
   set_source_files_properties(src/h264_file_mac.mm src/window_mode_mac.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
 elseif(WIN32)
