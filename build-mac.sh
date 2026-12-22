@@ -10,7 +10,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 HERE=$(pwd)
 FPVDROID_URL=https://github.com/Auburn/fpvDROID
-FPVDROID_COMMIT=${FPVDROID_COMMIT:-ea1b7795213090836c23eefeac8e692a15aa9bcf}  # tested with this one
+FPVDROID_COMMIT=${FPVDROID_COMMIT:-20dc7eb827c565ea8df8015b4960578e23506a4e}  # tested with this one
 GLFW_TAG=3.4
 ARCHS="arm64;x86_64"  # one app for Apple Silicon and Intel Macs
 INSTALL=0
@@ -52,6 +52,7 @@ if [[ $FPVDROID_COMMIT == latest ]]; then FPVDROID_COMMIT=$(git -C fpvDROID rev-
 # (the build applies fpvDROID's patches to its submodules: put them back first, so a new version applies cleanly)
 git -C fpvDROID submodule foreach --quiet --recursive 'git checkout -q -- . 2>/dev/null || true'
 git -C fpvDROID checkout -q "$FPVDROID_COMMIT"
+git -C fpvDROID submodule sync -q
 git -C fpvDROID submodule update --init --filter=blob:none third_party/wifi-sdr third_party/libusb
 git -C fpvDROID/third_party/wifi-sdr submodule update --init --filter=blob:none external/devourer
 

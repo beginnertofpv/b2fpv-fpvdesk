@@ -111,6 +111,23 @@ void Denoise::frame_done() {
   _n = 0;
 }
 
+void Adjuster::set(const Adjust &a) {
+  for (int i = 0; i < 256; i++)
+    _lut[i] = static_cast<uint8_t>(std::clamp((i - 128.f) * a.contrast + 128.f + a.brightness * 255.f + 0.5f, 0.f, 255.f));
+  _sat = a.mono ? 0 : static_cast<int>(std::clamp(a.saturation, 0.f, 4.f) * 256 + 0.5f);
+}
+
+void Adjuster::row(uint8_t *p, int w) const {
+  for (int x = 0; x < w; x++, p += 4) {
+    int c[3] = {p[0], p[1], p[2]};
+    if (_sat != 256) {
+      const int y = (77 * c[0] + 150 * c[1] + 29 * c[2]) >> 8;
+      for (int &v : c) v = std::clamp(y + (((v - y) * _sat) >> 8), 0, 255);
+    }
+    for (int k = 0; k < 3; k++) p[k] = _lut[c[k]];
+  }
+}
+
 void Denoise::reset() {
   std::fill(std::begin(_hist_y), std::end(_hist_y), 0u);
   std::fill(std::begin(_hist_c), std::end(_hist_c), 0u);

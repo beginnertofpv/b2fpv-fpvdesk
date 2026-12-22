@@ -10,7 +10,9 @@ the air.
 Made by [Beginner to FPV](https://b2fpv.com). Quick-start page on our site: **[b2fpv.com/pages/fpvdesk](https://b2fpv.com/pages/fpvdesk)**. The receiver inside, the bit that does the actual radio magic, is
 [fpvDROID](https://github.com/Auburn/fpvDROID) by Auburn, its analog half. fpvDESK is **analog only**: HDZero is
 not in it. Windows USB fixes come from
-[Play RX](https://github.com/scerstt/PlayRX).
+[Play RX](https://github.com/scerstt/PlayRX), which also inspired the picture clean-ups, recording, OBS feed, USB
+check and Windows installer. The picture controls, screenshots, signal alarm, auto-record and keep-awake follow
+[FPV_Snowcatcher](https://github.com/Astro-Pete/fpv-snowcatcher) by Astro-Pete. All GPL-2.0, like this.
 
 > **Early days.** Tested so far: a MacBook Air (Apple Silicon) with an RTL8812BU adapter, solid analog colour
 > at 60 fields a second with no dropouts. Windows and the web version build fine but haven't had many testers
@@ -24,12 +26,12 @@ The apps are under **[Releases](../../releases)**. The web version runs right in
 
 | | Mac | Windows | Web |
 |---|---|---|---|
-| What | `fpvDESK-mac.zip` | `fpvDESK-windows-x64.zip` | [open it](https://beginnertofpv.github.io/b2fpv-fpvdesk/) |
+| What | `fpvDESK-mac.zip` | `fpvDESK-windows-setup.exe` | [open it](https://beginnertofpv.github.io/b2fpv-fpvdesk/) |
 | Runs on | macOS 12+, Apple Silicon or Intel | Windows 10 / 11, 64-bit | Chrome or Edge on a computer |
 | Video | Analog | Analog | Analog |
-| Install | Unzip, drag **fpvDESK** into Applications | Unzip, run **fpvDESK.exe** | nothing |
+| Install | Unzip, drag **fpvDESK** into Applications | Plug in the adapter, run the installer | nothing |
 | First launch | macOS blocks it: System Settings → Privacy & Security → **Open Anyway** | "Unknown publisher": **More info** → **Run anyway** | click **Connect**, pick the adapter |
-| One-time setup | none | WinUSB driver ([below](#windows-first-time-only)) | on Windows, the same WinUSB driver |
+| One-time setup | none | the installer does it ([or by hand](#windows-first-time-only)) | on Windows, the same WinUSB driver |
 
 Neither one is signed with a paid Apple or Microsoft certificate yet, hence the warnings.
 
@@ -46,7 +48,9 @@ Neither one is signed with a paid Apple or Microsoft certificate yet, hence the 
 
 ## Windows: first time only
 
-Windows treats the adapter as a Wi-Fi card. fpvDESK needs it on the generic WinUSB driver:
+Windows treats the adapter as a Wi-Fi card. fpvDESK needs it on the generic WinUSB driver. **The installer sets
+that up for you** if the adapter is plugged in; for another adapter later: Start menu → **fpvDESK - Set up
+adapters**. With the plain zip, or if that didn't work, do it by hand:
 
 1. Plug in the adapter.
 2. Download and run [Zadig](https://zadig.akeo.ie/).
@@ -60,7 +64,7 @@ It then stops working as Wi-Fi on that PC. To undo it: Device Manager → the ad
 ## Your first picture
 
 1. **Plug in the adapter** (USB 3, straight into the computer).
-2. **Windows only, once:** give it the WinUSB driver ([below](#windows-first-time-only)). Macs need nothing.
+2. **Windows only, once:** the adapter needs the WinUSB driver, which the installer sets up ([by hand](#windows-first-time-only)). Macs need nothing.
 3. **Open fpvDESK** (or the web version, then click **Connect**). Give it a few seconds: it switches the adapter
    to USB 3 and starts the radio.
 4. **Power up your quad** (or any video transmitter) somewhere near the computer.
@@ -76,8 +80,16 @@ It then stops working as Wi-Fi on that PC. To undo it: Device Manager → the ad
    itself.
 3. **Spectrum**: a live sweep of the band, with DJI, HDZero and Wi-Fi labelled. Click an analog signal to
    watch it.
-4. **Picture**: 4:3 or 16:9, Fit / Stretch / Crop, size, comb filter, smooth lines, low latency.
-5. **Radio**: gain, one antenna or both, tuning options, the adapter's state and the log folder.
+   **Record** saves an MP4 (Movies/fpvDESK on a Mac, Videos\fpvDESK on Windows), by itself whenever there is a
+   picture if you like. **Screenshot** saves a PNG beside them. **Signal** shows the last 30 seconds.
+4. **Picture**: 4:3 or 16:9, size, torn-line hold, noise filter, sharp OSD, brightness and colour, the low signal
+   alarm, and **Send the picture to OBS** (add a Browser source with the address it shows).
+5. **Radio**: gain, one antenna or both, tuning options, the adapter's state and the log folder. **USB check** tests
+   the adapter and port for 20 seconds and gives you a report to paste when you need help.
+6. **Full screen**: press **F**, double-click the picture, or use the button. Just the picture, on whichever screen
+   the window is on; move the mouse for the buttons.
+7. **Several adapters**: plug them in and use Radio → **Open another receiver window**. Each gets its own window,
+   channel and settings.
 
 | Key | What it does |
 |---|---|
@@ -87,6 +99,8 @@ It then stops working as Wi-Fi on that PC. To undo it: Device Manager → the ad
 | Up / Down | Previous / next band |
 | 1-8 | Channel 1-8 of the band |
 | S | Scan |
+| R | Record on / off |
+| P | Screenshot |
 | I | Status pill on/off |
 
 ## When something's off
@@ -98,10 +112,10 @@ It then stops working as Wi-Fi on that PC. To undo it: Device Manager → the ad
 - **"Could not start the adapter"** on Windows: it doesn't have the WinUSB driver yet (above), or Zadig put it on
   the wrong device. Open Zadig again and check that the adapter's USB ID shows **WinUSB**, then replug it.
 - **No picture**: hit Scan, or check the Spectrum tab to see if anything is actually transmitting there.
-- **"Signal too strong"** (or tear lines jumping through the picture with the quad close by): the VTX is
-  swamping the adapter even at its lowest gain. Move the quad a few feet away, point it away from the adapter, or
+- **"Signal too strong"**: the VTX is swamping the adapter even at its lowest gain. Move the quad a few feet away, point it away from the adapter, or
   set the VTX to its lowest power (25 mW or pit mode) for bench testing.
-- **The picture rolls, tears or breaks up**: try another USB 3 port, close heavy programs (games, video
+- **The picture rolls, tears or breaks up**: usually the USB port losing data. Run **USB check** (Radio tab), try
+  another USB 3 port, close heavy programs (games, video
   editors), and don't park the quad right on top of the adapter: a VTX inches away can swamp it. A few feet is
   plenty.
 - **DJI and Walksnail** show up on the spectrum but can't be decoded, and neither can fpvDROID.
@@ -121,6 +135,7 @@ It then stops working as Wi-Fi on that PC. To undo it: Device Manager → the ad
 ```
 sudo apt install g++-mingw-w64-x86-64-posix cmake ninja-build pkg-config git zip
 scripts/build-windows.sh        # -> dist/fpvDESK-windows-x64.zip
+scripts/build-installer.sh      # -> dist/fpvDESK-windows-setup.exe (needs nsis; GitHub adds the driver tool)
 ```
 
 **Web**: `scripts/build-web.sh` (needs Emscripten 4.0.12 and `binutils-mipsel-linux-gnu`) builds fpvDROID's

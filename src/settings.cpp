@@ -64,6 +64,16 @@ void Settings::load() {
   get(j, "low_latency", low_latency);
   get(j, "sharp_osd", sharp_osd);
   get(j, "hd", hd);
+  get(j, "hold_torn", hold_torn);
+  get(j, "auto_levels", auto_levels);
+  get(j, "noise_filter", noise_filter);
+  get(j, "brightness", brightness);
+  get(j, "contrast", contrast);
+  get(j, "saturation", saturation);
+  get(j, "mono", mono);
+  get(j, "alarm", alarm);
+  get(j, "auto_record", auto_record);
+  get(j, "rate_hold", rate_hold);
   get(j, "obs", obs);
   get(j, "obs_lan", obs_lan);
   get(j, "obs_port", obs_port);
@@ -85,7 +95,9 @@ void Settings::load() {
 void Settings::save() const {
   json j = {{"hdzero", hdzero}, {"band", std::string(1, band)}, {"channel_mhz", channel_mhz}, {"wide", wide},
             {"fit", int(fit)}, {"scale", scale}, {"stats", stats}, {"comb", comb}, {"smooth_lines", smooth_lines},
-            {"low_latency", low_latency}, {"sharp_osd", sharp_osd}, {"hd", hd}, {"obs", obs}, {"obs_lan", obs_lan}, {"obs_port", obs_port}, {"osd", osd}, {"rate40", rate40}, {"diversity", diversity},
+            {"low_latency", low_latency}, {"sharp_osd", sharp_osd}, {"hd", hd}, {"hold_torn", hold_torn}, {"auto_levels", auto_levels}, {"noise_filter", noise_filter},
+            {"brightness", brightness}, {"contrast", contrast}, {"saturation", saturation}, {"mono", mono},
+            {"alarm", alarm}, {"auto_record", auto_record}, {"rate_hold", rate_hold}, {"obs", obs}, {"obs_lan", obs_lan}, {"obs_port", obs_port}, {"osd", osd}, {"rate40", rate40}, {"diversity", diversity},
             {"offset_tune", offset_tune}, {"blind_spot_repair", blind_spot_repair}, {"gain_auto", gain_auto},
             {"gain_db", gain_db}, {"marks", int(marks)}, {"dji_model", dji_model}};
   const std::string p = dir() + "/" + file_name();

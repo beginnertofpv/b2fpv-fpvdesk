@@ -13,6 +13,10 @@ on:
         description: "Skip the Mac build (when GitHub has no Mac free); the release then has Windows only"
         type: boolean
         default: false
+      test:
+        description: "Test release: a pre-release, so the website's download buttons stay on the current version"
+        type: boolean
+        default: false
   push:
     tags: ["v*"]
 permissions:
@@ -96,6 +100,8 @@ jobs:
           tag_name: ${{ inputs.version || github.ref_name }}
           name: fpvDESK ${{ inputs.version || github.ref_name }}
           target_commitish: ${{ github.sha }}
+          prerelease: ${{ inputs.test == true }}
+          make_latest: ${{ inputs.test != true }}
           files: |
             fpvDESK-mac.zip
             fpvDESK-windows-setup.exe

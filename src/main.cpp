@@ -19,6 +19,7 @@
 #include <cstring>
 #include <ctime>
 #include <filesystem>
+#include <fstream>
 #include <map>
 #include <mutex>
 #include <optional>
@@ -41,8 +42,11 @@
 #include "instance.h"
 #include "open_target.h"
 #include "settings.h"
+#include "signal_watch.h"
+#include "stb_image_write.h"
 #include "usb_check.h"
 #include "video.h"
+#include "window_mode.h"
 
 // Windows last: its headers define near, far, NEAR and FAR, names the receiver uses
 #ifdef _WIN32
@@ -202,6 +206,23 @@ struct Picture {
   std::mutex m;
   Denoise denoise;
   std::vector<uint8_t> was;  // a row as last shown (HD)
+  // brightness and so on, applied to a copy: the clean-ups go on working from the picture as decoded
+  Adjust adjust;
+  Adjuster adjuster;
+  std::vector<uint8_t> adjusted;
+  void set_adjust(const Adjust &a) {
+    std::lock_guard<std::mutex> l(m);
+    if (a == adjust) return;
+    adjust = a;
+    adjuster.set(a);
+    adjusted.clear();
+    if (!a.none() && w > 0) {
+      adjusted = px;
+      for (int y = 0; y < h; y++) adjuster.row(adjusted.data() + size_t(w) * 4 * y, w);
+    }
+    version++;
+  }
+  const std::vector<uint8_t> &shown() const { return adjusted.empty() ? px : adjusted; }  // under m
   std::vector<uint8_t> px;
   int w = 0, h = 0;
   uint64_t version = 0;      // bumped by every frame (or strip)
@@ -214,6 +235,8 @@ struct Picture {
       w = f.width;
       h = f.height;
       px.assign(size_t(w) * h * 4, 0);
+      adjusted.clear();
+      if (!adjust.none()) adjusted = px;
     }
     const size_t row = size_t(w) * 4;
     const int y0 = std::clamp(f.y0, 0, h), y1 = std::clamp(f.y1, 0, h);
@@ -225,12 +248,16 @@ struct Picture {
       std::memcpy(dst, f.data + row * y, row);
       if (hd) denoise.row(dst, was.data(), w);
       if (sharp) sharp_osd_row(dst, y > 0 ? dst - row : nullptr, w);
+      if (!adjusted.empty()) {
+        std::memcpy(adjusted.data() + row * y, dst, row);
+        adjuster.row(adjusted.data() + row * y, w);
+      }
     }
     version++;
     if (f.finished()) {
       finished++;
       if (hd) denoise.frame_done();
-      g_tap.put(px.data(), w, h);
+      g_tap.put(shown().data(), w, h);
     }
     last_s = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
   }
@@ -240,6 +267,7 @@ struct Picture {
     finished = 0;
     w = h = 0;
     px.clear();
+    adjusted.clear();
     version++;
     last_s = 0;
   }
@@ -284,8 +312,20 @@ struct App {
   }
   bool panel = true;
   bool scanning = false;
-  bool fullscreen = false;
-  int win_x = 100, win_y = 100, win_w = 1280, win_h = 800;
+  GLFWwindow *win = nullptr;
+  bool fullscreen = false;           // as the last frame had it (the Mac's green button changes it too)
+  bool panel_in_window = true;       // the panel before full screen, which starts with the picture alone
+  double mouse_moved = 0;            // full screen: the pointer and the buttons go 2.5 s after it last moved
+  int win_w = 1280, win_h = 800;
+  SignalWatch signal;
+  double locked_since = -1, unlocked_since = -1;  // auto-record
+  bool auto_recording = false, auto_held = false;  // it started this one; stopped by hand: not again with this picture
+  std::string note;                  // a short message over the picture (a screenshot saved)
+  double note_until = 0;
+  void tell(const std::string &m) {
+    note = m;
+    note_until = now_s() + 3;
+  }
   json status = json::object();
   json spectrum = json::object();
   double status_t = 0, spectrum_t = 0;
@@ -437,6 +477,8 @@ void start_sweep(App &a) {
   a.scanning = false;
 }
 
+void apply_adjust(App &a) { g_pic.set_adjust({a.s.brightness, a.s.contrast, a.s.saturation, a.s.mono}); }
+
 void apply_picture(App &a) {
   g_sharp_osd = a.s.sharp_osd;
   g_hd = a.s.hd;
@@ -444,6 +486,9 @@ void apply_picture(App &a) {
   p.comb = a.s.comb;
   p.smooth_lines = a.s.smooth_lines;
   p.strips = a.s.low_latency;
+  p.hold_torn = a.s.hold_torn;
+  p.auto_levels = a.s.auto_levels;
+  p.noise_filter = a.s.noise_filter;
   a.radio->set_picture(p);
   a.radio->set_osd_shown(a.s.osd);
 }
@@ -459,10 +504,78 @@ void apply_feed(App &a) {
 void toggle_recording(App &a) {
   if (a.rec.recording()) {
     a.rec.stop();
+    a.auto_held = a.auto_recording;  // stopped by hand: auto-record waits for the picture to go and come back
+    a.auto_recording = false;
     return;
   }
   const bool pal = a.status.contains("video") && a.status["video"].value("std", "").rfind("PAL", 0) == 0;
   a.rec.start(a.s.wide, pal);
+}
+
+// Auto-record (after FPV_Snowcatcher's): on once the picture has held a second, off once it has been gone for five
+void auto_record(App &a, double t) {
+  const bool locked = a.open() && a.status.value("mode", "") == "watch" && a.status.contains("video") &&
+                      a.status["video"].value("locked", false);
+  if (locked) {
+    if (a.locked_since < 0) a.locked_since = t;
+    a.unlocked_since = -1;
+  } else {
+    a.locked_since = -1;
+    if (a.unlocked_since < 0) a.unlocked_since = t;
+    if (t - a.unlocked_since > 5) {
+      a.auto_held = false;
+      if (a.auto_recording && a.rec.recording()) a.rec.stop();
+      a.auto_recording = false;
+    }
+  }
+  if (a.s.auto_record && !a.auto_held && !a.rec.recording() && a.rec.error().empty() && locked &&
+      t - a.locked_since > 1) {
+    toggle_recording(a);
+    a.auto_recording = true;
+  }
+}
+
+// The picture as it is now, at its real shape, to a PNG beside the recordings (written on a thread of its own)
+void screenshot(App &a) {
+  std::vector<uint8_t> px;
+  int w = 0, h = 0;
+  {
+    std::lock_guard<std::mutex> l(g_pic.m);
+    if (now_s() - g_pic.last_s < 1) px = g_pic.shown(), w = g_pic.w, h = g_pic.h;
+  }
+  if (px.empty() || w < 2 || h < 2) {
+    a.tell("No picture to save");
+    return;
+  }
+  char name[64];
+  const std::time_t now = std::time(nullptr);
+  std::strftime(name, sizeof name, "fpvDESK-%Y-%m-%d-%H%M%S.png", std::localtime(&now));
+  const std::string path = Recorder::folder() + "/" + name;
+  a.tell(std::string("Saved ") + name);
+  std::thread([px = std::move(px), w, h, wide = a.s.wide, path] {
+    const int oh = 720, ow = wide ? 1280 : 960;
+    std::vector<uint8_t> out(size_t(ow) * oh * 3);
+    for (int y = 0; y < oh; y++) {
+      const float fy = std::max(0.f, (y + .5f) * h / oh - .5f);
+      const int y0 = std::min(int(fy), h - 2);
+      const float ty = std::min(1.f, fy - y0);
+      for (int x = 0; x < ow; x++) {
+        const float fx = std::max(0.f, (x + .5f) * w / ow - .5f);
+        const int x0 = std::min(int(fx), w - 2);
+        const float tx = std::min(1.f, fx - x0);
+        const uint8_t *p = px.data() + (size_t(y0) * w + x0) * 4, *q = p + size_t(w) * 4;
+        for (int c = 0; c < 3; c++)
+          out[(size_t(y) * ow + x) * 3 + c] = uint8_t((p[c] * (1 - tx) + p[c + 4] * tx) * (1 - ty) +
+                                                      (q[c] * (1 - tx) + q[c + 4] * tx) * ty + .5f);
+      }
+    }
+    std::ofstream f(std::filesystem::u8path(path), std::ios::binary);
+    stbi_write_png_to_func([](void *ctx, void *d, int n) { static_cast<std::ofstream *>(ctx)->write(static_cast<char *>(d), n); },
+                           &f, ow, oh, 3, out.data(), ow * 3);
+    f.flush();
+    if (f) KP_LOGI("screenshot: %s", path.c_str());
+    else KP_LOGW("screenshot: could not write %s", path.c_str());
+  }).detach();
 }
 
 void open_folder(const std::string &dir) {
@@ -483,7 +596,7 @@ void apply_all(App &a, bool rewatch) {
                          : a.s.diversity == 2 ? kp::Diversity::Best
                                               : kp::Diversity::Off);
   a.radio->set_blind_spot_repair(a.s.blind_spot_repair);
-  bool changed = a.radio->set_watch_rate(a.s.rate40 ? 1 : 2);
+  bool changed = a.radio->set_watch_rate(a.s.rate40 ? 1 : 2, !a.s.rate_hold);
   changed |= a.radio->set_gain(a.s.gain_auto ? -1.0 : double(a.s.gain_db));
   changed |= a.radio->set_offset_tuning(a.s.offset_tune);
   if (rewatch && changed && a.open() && a.status.value("mode", "") == "watch") watch_current(a, false);
@@ -679,7 +792,24 @@ void tab_channel(App &a) {
     const std::string f = a.rec.file();
     ImGui::TextDisabled("Saved %s", f.substr(f.find_last_of("/\\") + 1).c_str());
   }
-  if (ImGui::SmallButton("Open the recordings folder")) open_folder(Recorder::folder());
+  if (ImGui::Checkbox("Record by itself whenever there is a picture", &a.s.auto_record)) a.s.save();
+  if (ImGui::Button("Screenshot  (P)")) screenshot(a);
+  ImGui::SameLine();
+  if (ImGui::Button("Open the recordings folder")) open_folder(Recorder::folder());
+
+  if (a.open() && a.status.value("mode", "") == "watch" && !a.signal.history().empty()) {
+    section("Signal");
+    const auto &hist = a.signal.history();
+    const float db = hist.back();
+    const ImVec4 col = db >= SignalWatch::kGoodDb  ? ImVec4(.35f, .85f, .45f, 1)
+                       : db >= SignalWatch::kLowDb ? ImVec4(1, .75f, .25f, 1)
+                                                   : ImVec4(1, .45f, .35f, 1);
+    char b[64];
+    std::snprintf(b, sizeof b, "%.0f dB  (last 30 s)", db);
+    ImGui::PushStyleColor(ImGuiCol_PlotLines, col);
+    ImGui::PlotLines("##signal", hist.data(), int(hist.size()), 0, b, 0.f, 40.f, ImVec2(-1, ImGui::GetFontSize() * 2.6f));
+    ImGui::PopStyleColor();
+  }
 
   if (a.status.contains("pilots") && !a.status["pilots"].empty()) {
     section("Found by the last scan (click to watch)");
@@ -786,10 +916,39 @@ void tab_picture(App &a) {
   pic |= ImGui::Checkbox("Comb filter (sharper, no colour fringes)", &a.s.comb);
   pic |= ImGui::Checkbox("Smooth lines (no stair-steps or shimmer)", &a.s.smooth_lines);
   pic |= ImGui::Checkbox("Low latency (draw each field as it decodes)", &a.s.low_latency);
+  pic |= ImGui::Checkbox("Hold torn lines (no tear lines from interference)", &a.s.hold_torn);
+  pic |= ImGui::Checkbox("Noise filter (less speckle and grain)", &a.s.noise_filter);
+  pic |= ImGui::Checkbox("Auto levels (black and white from the camera)", &a.s.auto_levels);
   pic |= ImGui::Checkbox("Sharp OSD (crisp OSD text, no rainbow edges)", &a.s.sharp_osd);
-  pic |= ImGui::Checkbox("HD (steadier picture, less noise)", &a.s.hd);
+  pic |= ImGui::Checkbox("Extra smoothing (calms the still parts)", &a.s.hd);
+  section("Brightness and colour");
+  bool adj = false;
+  const auto slider = [&](const char *id, float *v, float lo, float hi, float zero, const char *name) {
+    float pct = (*v - zero) * 100;
+    ImGui::SetNextItemWidth(-1);
+    char f[48];
+    std::snprintf(f, sizeof f, "%s %%+.0f", name);
+    if (ImGui::SliderFloat(id, &pct, (lo - zero) * 100, (hi - zero) * 100, f)) {
+      *v = zero + pct / 100;
+      adj = true;
+    }
+  };
+  slider("##bri", &a.s.brightness, -.5f, .5f, 0, "Brightness");
+  slider("##con", &a.s.contrast, .5f, 2.f, 1, "Contrast");
+  slider("##sat", &a.s.saturation, 0.f, 2.f, 1, "Colour");
+  adj |= ImGui::Checkbox("Black and white", &a.s.mono);
+  ImGui::SameLine();
+  if (ImGui::SmallButton("Reset##adjust")) {
+    a.s.brightness = 0, a.s.contrast = a.s.saturation = 1, a.s.mono = false;
+    adj = true;
+  }
+  if (adj) {
+    apply_adjust(a);
+    changed = true;
+  }
   section("Overlay");
   changed |= ImGui::Checkbox("Status pill over the picture  (I)", &a.s.stats);
+  changed |= ImGui::Checkbox("Low signal alarm (warning and beep)", &a.s.alarm);
   section("OBS and streaming");
   bool feed = false;
   feed |= ImGui::Checkbox("Send the picture to OBS", &a.s.obs);
@@ -846,9 +1005,11 @@ void tab_radio(App &a) {
   section("Analog tuning");
   changed |= ImGui::Checkbox("Off-centre tuning (no stripes from the chip's DC point)", &a.s.offset_tune);
   changed |= ImGui::Checkbox("Blind spot repair", &a.s.blind_spot_repair);
-  const int r = segmented("rate", {"40 MS/s", "20 MS/s"}, a.s.rate40 ? 0 : 1);
+  const int r = segmented("rate", {"Auto", "40 MS/s", "20 MS/s"}, !a.s.rate40 ? 2 : a.s.rate_hold ? 1 : 0);
+  ImGui::TextDisabled("Auto: 40, down to 20 only if the USB port can't keep up.");
   if (r >= 0) {
-    a.s.rate40 = r == 0;
+    a.s.rate40 = r != 2;
+    a.s.rate_hold = r == 1;
     changed = true;
   }
   if (changed) {
@@ -984,6 +1145,20 @@ void draw_picture(App &a, GLuint tex, int tw, int th, Rect area) {
     dl->AddRectFilled(p, ImVec2(p.x + ts.x + 34, p.y + ts.y + 12), IM_COL32(0, 0, 0, 170), 100);
     dl->AddCircleFilled(ImVec2(p.x + 13, p.y + 6 + ts.y / 2), 5, locked && !g_too_strong ? kLive : kWarn);
     dl->AddText(ImVec2(p.x + 24, p.y + 6), IM_COL32(235, 235, 235, 255), line);
+  }
+  if (a.s.alarm && a.signal.low() && a.status.value("mode", "") == "watch" && std::fmod(now_s(), 1.0) < 0.65) {
+    ImFont *f = g_big ? g_big : ImGui::GetFont();
+    const float big = f->FontSize * ImGui::GetIO().FontGlobalScale;
+    const ImVec2 ts = f->CalcTextSizeA(big, FLT_MAX, 0, "LOW SIGNAL");
+    const ImVec2 p((area.a.x + area.b.x - ts.x) / 2, area.a.y + ah * .14f);
+    dl->AddRectFilled(ImVec2(p.x - 18, p.y - 4), ImVec2(p.x + ts.x + 18, p.y + ts.y + 4), IM_COL32(200, 40, 30, 220), 6);
+    dl->AddText(f, big, p, IM_COL32(255, 255, 255, 255), "LOW SIGNAL");
+  }
+  if (now_s() < a.note_until) {
+    const ImVec2 ts = ImGui::CalcTextSize(a.note.c_str());
+    const ImVec2 p((area.a.x + area.b.x - ts.x) / 2, area.b.y - ts.y - 40);
+    dl->AddRectFilled(ImVec2(p.x - 14, p.y - 6), ImVec2(p.x + ts.x + 14, p.y + ts.y + 6), IM_COL32(0, 0, 0, 180), 100);
+    dl->AddText(p, IM_COL32(235, 235, 235, 255), a.note.c_str());
   }
   if (a.rec.recording()) {  // REC and the time, top right
     const int t = int(a.rec.seconds());
@@ -1169,24 +1344,32 @@ void step_band(App &a, int dir) {
   a.s.save();
 }
 
-void toggle_fullscreen(App &a, GLFWwindow *w) {
-  if (!a.fullscreen) {
-    glfwGetWindowPos(w, &a.win_x, &a.win_y);
-    glfwGetWindowSize(w, &a.win_w, &a.win_h);
-    GLFWmonitor *m = glfwGetPrimaryMonitor();
-    const GLFWvidmode *mode = glfwGetVideoMode(m);
-    glfwSetWindowMonitor(w, m, 0, 0, mode->width, mode->height, mode->refreshRate);
+// Full screen (F, the button, a double-click on the picture; on a Mac the green button too): the picture alone.
+// follow_fullscreen notices the change whichever way it came.
+void toggle_fullscreen(App &a) {
+  if (!a.fullscreen) a.panel_in_window = a.panel;
+  set_fullscreen(a.win, !is_fullscreen(a.win));
+}
+void follow_fullscreen(App &a) {
+  const bool on = is_fullscreen(a.win);
+  if (on == a.fullscreen) return;
+  a.fullscreen = on;
+  a.mouse_moved = now_s();
+  if (on) {
+    a.panel_in_window = a.panel;
+    a.panel = false;
+    if (a.tab == App::TabSpectrum) a.go(App::TabChannel);  // back from sweeping to the picture
   } else {
-    glfwSetWindowMonitor(w, nullptr, a.win_x, a.win_y, a.win_w, a.win_h, 0);
+    a.panel = a.panel_in_window;
   }
-  a.fullscreen = !a.fullscreen;
 }
 
-void keys(App &a, GLFWwindow *w) {
+void keys(App &a) {
   if (ImGui::GetIO().WantTextInput) return;
   if (ImGui::IsKeyPressed(ImGuiKey_Tab, false) || ImGui::IsKeyPressed(ImGuiKey_M, false)) a.panel = !a.panel;
-  if (ImGui::IsKeyPressed(ImGuiKey_F, false)) toggle_fullscreen(a, w);
-  if (ImGui::IsKeyPressed(ImGuiKey_Escape, false) && a.fullscreen) toggle_fullscreen(a, w);
+  if (ImGui::IsKeyPressed(ImGuiKey_F, false)) toggle_fullscreen(a);
+  if (ImGui::IsKeyPressed(ImGuiKey_Escape, false) && a.fullscreen) toggle_fullscreen(a);
+  if (ImGui::IsKeyPressed(ImGuiKey_P, false)) screenshot(a);
   if (ImGui::IsKeyPressed(ImGuiKey_S, false) && a.open() && a.status.value("mode", "") != "scan") {
     a.go(App::TabChannel);
     start_scan(a);
@@ -1254,6 +1437,8 @@ void run_script(App &a, double t, int fbw, int fbh, GLFWwindow *win) {
     else if (w == "tab=spectrum") a.go(App::TabSpectrum);
     else if (w == "tab=picture") a.go(App::TabPicture);
     else if (w == "tab=radio") a.go(App::TabRadio);
+    else if (w == "full") toggle_fullscreen(a);
+    else if (w == "snap") screenshot(a);
     else if (w == "usbcheck") a.usb_check.start(now_s(), a.status);
     else if (w.rfind("watch=", 0) == 0) {
       const bool hdz = w.back() == 'h';
@@ -1341,6 +1526,7 @@ int main(int argc, char **argv) {
   App a;
   claim_window_number(Settings::dir());  // before the settings: each window has its own
   a.s.load();
+  apply_adjust(a);
   apply_feed(a);
   g_sharp_osd = a.s.sharp_osd;
   g_hd = a.s.hd;
@@ -1379,6 +1565,7 @@ int main(int argc, char **argv) {
   const std::string title = "fpvDESK" + window_suffix() + "  |  B2FPV";
   GLFWwindow *win = glfwCreateWindow(a.win_w, a.win_h, title.c_str(), nullptr, nullptr);
   if (!win) return 1;
+  a.win = win;
   glfwSetWindowSizeLimits(win, 800, 520, GLFW_DONT_CARE, GLFW_DONT_CARE);
   glfwMakeContextCurrent(win);
   glfwSwapInterval(1);
@@ -1427,6 +1614,9 @@ int main(int argc, char **argv) {
       try { a.status = json::parse(a.radio->status_json()); } catch (...) {}
       a.status_t = t;
       follow_radio(a);
+      if (a.status.value("mode", "") == "watch" &&
+          a.signal.feed(t, float(a.status.value("snr_db", 0.0)), a.s.alarm))
+        beep();
       if (a.usb_check.running())
         a.usb_check.feed(t, a.status, {FPVDESK_VERSION, a.adapter_name, a.adapter_where, g_too_strong.load()});
     } else if (!a.open()) {
@@ -1438,6 +1628,8 @@ int main(int argc, char **argv) {
       try { a.spectrum = json::parse(a.radio->spectrum_json(lo * 1e6, hi * 1e6)); } catch (...) {}
       a.spectrum_t = t;
     }
+    auto_record(a, t);
+    keep_awake(a.open() && t - g_pic.last_s < 5);  // (last_s: a torn read costs nothing here)
     // into the Spectrum tab: sweep; out of it: back to the channel
     if (a.tab != a.shown_tab) {
       if (a.tab == App::TabSpectrum) start_sweep(a);
@@ -1456,9 +1648,9 @@ int main(int argc, char **argv) {
         if (g_pic.w != tw || g_pic.h != th) {
           tw = g_pic.w;
           th = g_pic.h;
-          glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, tw, th, 0, GL_RGBA, GL_UNSIGNED_BYTE, g_pic.px.data());
+          glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, tw, th, 0, GL_RGBA, GL_UNSIGNED_BYTE, g_pic.shown().data());
         } else {
-          glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, tw, th, GL_RGBA, GL_UNSIGNED_BYTE, g_pic.px.data());
+          glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, tw, th, GL_RGBA, GL_UNSIGNED_BYTE, g_pic.shown().data());
         }
       }
       if (g_pic.w == 0) tw = th = 0;
@@ -1468,13 +1660,21 @@ int main(int argc, char **argv) {
     ImGui_ImplOpenGL3_NewFrame();
     ImGui_ImplGlfw_NewFrame();
     ImGui::NewFrame();
-    keys(a, win);
+    keys(a);
+    if (ImGui::GetIO().MouseDelta.x != 0 || ImGui::GetIO().MouseDelta.y != 0) a.mouse_moved = t;
+    follow_fullscreen(a);
+    const bool idle = a.fullscreen && !a.panel && t - a.mouse_moved > 2.5;  // the picture and nothing else
+    if (idle) ImGui::SetMouseCursor(ImGuiMouseCursor_None);
 
     const ImGuiViewport *vp = ImGui::GetMainViewport();
     const float pw = a.panel ? std::min(420.f, vp->Size.x * 0.45f) : 0;
     const Rect view{ImVec2(vp->Pos.x + pw, vp->Pos.y), ImVec2(vp->Pos.x + vp->Size.x, vp->Pos.y + vp->Size.y)};
     if (a.tab == App::TabSpectrum && a.panel) draw_spectrum(a, view);
-    else draw_picture(a, tex, tw, th, view);
+    else {
+      draw_picture(a, tex, tw, th, view);
+      const ImVec2 mp = ImGui::GetIO().MousePos;
+      if (ImGui::IsMouseDoubleClicked(0) && !ImGui::GetIO().WantCaptureMouse && mp.x >= view.a.x) toggle_fullscreen(a);
+    }
 
     if (a.panel) {
       ImGui::SetNextWindowPos(vp->Pos);
@@ -1488,7 +1688,12 @@ int main(int argc, char **argv) {
       ImGui::SameLine(0, 8);
       ImGui::TextUnformatted("fpvDESK");
       if (g_logo) ImGui::PopFont();
-      ImGui::SameLine(ImGui::GetContentRegionAvail().x - 70);
+      const ImGuiStyle &st = ImGui::GetStyle();
+      const char *fs = a.fullscreen ? "Exit full screen (F)" : "Full screen (F)";
+      const float bw = ImGui::CalcTextSize(fs).x + ImGui::CalcTextSize("Hide (Tab)").x + st.FramePadding.x * 4 + st.ItemSpacing.x;
+      ImGui::SameLine(ImGui::GetWindowWidth() - st.WindowPadding.x - bw);
+      if (ImGui::SmallButton(fs)) toggle_fullscreen(a);
+      ImGui::SameLine();
       if (ImGui::SmallButton("Hide (Tab)")) a.panel = false;
       const auto [msg, col] = status_line(a);
       ImGui::PushStyleColor(ImGuiCol_Text, ImGui::ColorConvertU32ToFloat4(col));
@@ -1520,13 +1725,15 @@ int main(int argc, char **argv) {
         a.force_tab = -1;
       }
       ImGui::End();
-    } else {
-      // a small button to bring the menu back
-      ImGui::SetNextWindowPos(ImVec2(vp->Pos.x + vp->Size.x - 90, vp->Pos.y + vp->Size.y - 46));
+    } else if (!idle) {
+      // small buttons to bring the menu back, and in and out of full screen
+      ImGui::SetNextWindowPos(ImVec2(vp->Pos.x + vp->Size.x - 12, vp->Pos.y + vp->Size.y - 12), 0, ImVec2(1, 1));
       ImGui::SetNextWindowBgAlpha(0.f);
       ImGui::Begin("menu", nullptr,
                    ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoMove);
       if (ImGui::Button("Menu")) a.panel = true;
+      ImGui::SameLine();
+      if (ImGui::Button(a.fullscreen ? "Exit full screen" : "Full screen")) toggle_fullscreen(a);
       ImGui::End();
     }
 
@@ -1542,6 +1749,7 @@ int main(int argc, char **argv) {
   }
 
   // closing: the adapter thread may be inside a USB call that never returns (a vanished adapter): wait 2 s at most
+  keep_awake(false);
   a.quit = true;
   a.s.save();
   glfwHideWindow(win);

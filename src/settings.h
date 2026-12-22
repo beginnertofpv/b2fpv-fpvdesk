@@ -25,8 +25,16 @@ struct Settings {
   bool osd = true;          // HDZero's OSD
   bool sharp_osd = true;    // colour faded out at sharp steps (picture_filters.h)
   bool hd = false;          // still parts blended with the last picture (picture_filters.h)
+  bool hold_torn = true;    // fpvDROID's: torn lines shown as the picture before had them
+  bool auto_levels = true;  // fpvDROID's: black and white at the camera's own range
+  bool noise_filter = true;  // fpvDROID's: speckle and grain out of the level parts
+  float brightness = 0, contrast = 1, saturation = 1;  // picture_filters.h, Adjust
+  bool mono = false;
+  bool alarm = false;        // beep when the signal gets low (signal_watch.h)
+  bool auto_record = false;  // record whenever there is a picture
   // radio
   bool rate40 = true;       // analog watch at 40 MS/s (else 20)
+  bool rate_hold = false;   // at 40: stay there however it goes (else down to 20 when the stream does not hold)
   int diversity = 1;        // 0 off, 1 combine, 2 best (the radio's codes)
   bool offset_tune = true;
   bool blind_spot_repair = true;

@@ -11,6 +11,8 @@ WHAT YOU NEED
 - A blue USB 3 port. On USB 2 there isn't enough speed for video.
 
 FIRST TIME ONLY: GIVE THE ADAPTER THE WINUSB DRIVER
+Used the installer with the adapter plugged in? Then this is done already. For another adapter:
+Start menu -> fpvDESK - Set up adapters. With the plain zip, by hand:
 Windows uses the adapter as a Wi-Fi card. fpvDESK needs it on the generic WinUSB driver instead:
 1. Plug in the adapter.
 2. Download and run Zadig: https://zadig.akeo.ie/
@@ -31,7 +33,9 @@ KEYS
 Tab or M: hide or show the panel     F / Esc: full screen on / off
 Left / Right: channel                Up / Down: band
 1-8: channel of the band             S: scan
+R: record on / off                   P: screenshot
 I: status pill on/off
+Double-click the picture: full screen
 
 IF SOMETHING IS WRONG
 - No picture, or it keeps restarting: try another USB 3 port. Ports aren't all equal; some

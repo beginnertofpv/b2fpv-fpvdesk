@@ -48,11 +48,13 @@ target_link_libraries(wsdrcore PUBLIC devourer)
 
 # ---- fpvDROID's DSP and radio (analog; HDZero's headers only) ----
 add_library(fpvdroid_dsp STATIC ${N}/dsp/video.cpp ${N}/dsp/acquire.cpp ${N}/dsp/burst_lock.cpp
-            ${N}/dsp/carrier_span.cpp ${N}/dsp/channel_filter.cpp ${N}/dsp/dc_restore.cpp ${N}/dsp/deinterlace.cpp ${N}/dsp/demod.cpp
-            ${N}/dsp/field_rhythm.cpp ${N}/dsp/filter_colour.cpp ${N}/dsp/fold.cpp ${N}/dsp/line_draw.cpp
-            ${N}/dsp/line_hold.cpp ${N}/dsp/line_separator.cpp ${N}/dsp/picture_filters.cpp ${N}/dsp/spectrum.cpp
-            ${N}/dsp/step_grid.cpp ${N}/dsp/digital.cpp ${N}/dsp/wifi.cpp ${N}/dsp/sync_levels.cpp
-            ${N}/dsp/vert_sync.cpp ${N}/dsp/log.cpp)
+            ${N}/dsp/carrier_span.cpp ${N}/dsp/colour_cells.cpp ${N}/dsp/ntsc_reference.cpp ${N}/dsp/pal_reference.cpp
+            ${N}/dsp/channel_filter.cpp ${N}/dsp/dc_restore.cpp ${N}/dsp/deinterlace.cpp ${N}/dsp/demod.cpp
+            ${N}/dsp/drawn_levels.cpp ${N}/dsp/field_rhythm.cpp ${N}/dsp/filter_colour.cpp ${N}/dsp/fold.cpp
+            ${N}/dsp/frame_comb.cpp ${N}/dsp/half_demod.cpp ${N}/dsp/line_clock.cpp ${N}/dsp/line_draw.cpp
+            ${N}/dsp/line_hold.cpp ${N}/dsp/line_separator.cpp ${N}/dsp/noise_filter.cpp ${N}/dsp/picture_filters.cpp
+            ${N}/dsp/picture_levels.cpp ${N}/dsp/spectrum.cpp ${N}/dsp/step_grid.cpp ${N}/dsp/digital.cpp
+            ${N}/dsp/wifi.cpp ${N}/dsp/sync_levels.cpp ${N}/dsp/torn_lines.cpp ${N}/dsp/vert_sync.cpp ${N}/dsp/log.cpp)
 target_include_directories(fpvdroid_dsp PUBLIC ${N}/dsp)
 target_compile_options(fpvdroid_dsp PRIVATE -O3 -ffast-math)
 
@@ -87,7 +89,7 @@ file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/radio_port.cpp "#include \"open_target.h\
 set_source_files_properties(${CMAKE_CURRENT_BINARY_DIR}/radio_port.cpp PROPERTIES
                             INCLUDE_DIRECTORIES "${N}/radio;${CMAKE_CURRENT_SOURCE_DIR}/src")
 set(KP_RADIO_SOURCES ${CMAKE_CURRENT_BINARY_DIR}/radio_port.cpp ${N}/radio/radio_status.cpp
-    ${N}/radio/radio_watch.cpp ${N}/radio/analog_gain.cpp ${N}/radio/blind_spot_repair.cpp ${N}/radio/combine.cpp ${N}/radio/fallback_policy.cpp ${N}/radio/frame_gate.cpp
+    ${N}/radio/radio_watch.cpp ${N}/radio/analog_gain.cpp ${N}/radio/blind_spot_repair.cpp ${N}/radio/antenna_weights.cpp ${N}/radio/combine.cpp ${N}/radio/fallback_policy.cpp ${N}/radio/frame_gate.cpp
     ${N}/radio/gain_control.cpp
     ${N}/radio/pilots.cpp ${N}/radio/recording.cpp ${N}/radio/scan.cpp ${N}/radio/steps.cpp ${N}/radio/sweep.cpp
     ${KP_PLACEMENT} ${CMAKE_CURRENT_SOURCE_DIR}/src/no_hdzero.cpp)
@@ -130,14 +132,14 @@ add_custom_command(OUTPUT ${EMBEDDED}
   DEPENDS ${EMBED_DEPS} ${CMAKE_CURRENT_SOURCE_DIR}/cmake/embed.cmake VERBATIM)
 add_library(fpvdesk_embedded STATIC ${EMBEDDED})
 
-set(FPVDESK_VERSION 0.3.0)
+set(FPVDESK_VERSION 0.4.0)
 set(APP_SOURCES src/main.cpp src/adapter.cpp src/bmp.cpp src/settings.cpp src/picture_filters.cpp src/usb_check.cpp
-    src/feed_server.cpp src/recorder.cpp src/instance.cpp)
+    src/feed_server.cpp src/recorder.cpp src/instance.cpp src/window_mode.cpp)
 # the H.264 writer: AVFoundation (Mac), Media Foundation (Windows), none elsewhere
 if(APPLE)
   enable_language(OBJCXX)
-  list(APPEND APP_SOURCES src/h264_file_mac.mm)
-  set_source_files_properties(src/h264_file_mac.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
+  list(APPEND APP_SOURCES src/h264_file_mac.mm src/window_mode_mac.mm)
+  set_source_files_properties(src/h264_file_mac.mm src/window_mode_mac.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
 elseif(WIN32)
   list(APPEND APP_SOURCES src/h264_file_win.cpp)
 else()

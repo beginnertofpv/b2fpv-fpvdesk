@@ -19,8 +19,8 @@ if errorlevel 1 (
 set WDI="%~dp0wdi-simple.exe"
 set DEST="%TEMP%\fpvdesk-adapters-driver"
 set OK=0
-rem RTL8812BU: Realtek's own ID (Cudy AC1300 and most others), TP-Link Archer T4U v3, T3U and T3U Plus
-for %%D in ("0x0bda 0xb812" "0x2357 0x0115" "0x2357 0x012d" "0x2357 0x0138") do call :one %%~D
+rem RTL8812BU: Realtek's own ID (Cudy AC1300 and most others), TP-Link Archer T4U v3, T3U, T3U Plus and T5U Plus
+for %%D in ("0x0bda 0xb812" "0x2357 0x0115" "0x2357 0x012d" "0x2357 0x0138" "0x2357 0x0116") do call :one %%~D
 if not defined QUIET (
   echo.
   if %OK%==1 (echo Done: the adapters above now use WinUSB. Unplug and replug them, then start fpvDESK.) else (echo No RTL8812BU adapter was found. Plug the adapters in, then run this again.)

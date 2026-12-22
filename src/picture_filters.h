@@ -30,4 +30,24 @@ private:
   float _noise_y = 3.f, _noise_c = 8.f;
 };
 
+// Brightness, contrast, saturation, black and white (after FPV_Snowcatcher's picture controls,
+// github.com/Astro-Pete/fpv-snowcatcher, GPL-2.0): what is shown, recorded and sent to OBS all match.
+struct Adjust {
+  float brightness = 0;  // -0.5 .. 0.5
+  float contrast = 1;    // 0.5 .. 2, about mid grey
+  float saturation = 1;  // 0 .. 2
+  bool mono = false;
+  bool operator==(const Adjust &) const = default;
+  bool none() const { return *this == Adjust{}; }
+};
+class Adjuster {
+public:
+  void set(const Adjust &a);
+  void row(uint8_t *rgba, int w) const;
+
+private:
+  uint8_t _lut[256];
+  int _sat = 256;  // 256: as decoded
+};
+
 }  // namespace fpvdesk
