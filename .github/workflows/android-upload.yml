@@ -1,0 +1,46 @@
+# Publishes fpvDESK for Android: push a branch named android-upload/X.Y.Z with fpvDESK-android.apk, signed with the
+# release key, at its top. An APK with any other key would not install over the ones people have, so it is refused.
+name: Publish Android
+on:
+  push:
+    branches: ["android-upload/**"]
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    env:
+      RELEASE_CERT_SHA256: 4b228045635be30adb1ba1c68fb86404df18d1daf7c185049b62369180ceffc5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check the key and the version
+        run: |
+          signer=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
+          aapt=$(ls "$ANDROID_HOME"/build-tools/*/aapt2 | sort -V | tail -1)
+          "$signer" verify --print-certs fpvDESK-android.apk | tee certs.txt
+          grep -qx "Signer #1 certificate SHA-256 digest: $RELEASE_CERT_SHA256" certs.txt
+          want=${GITHUB_REF_NAME#android-upload/}
+          "$aapt" dump badging fpvDESK-android.apk | head -1 | tee badge.txt
+          grep -q "name='com.b2fpv.fpvdesk'" badge.txt
+          grep -q "versionName='$want'" badge.txt
+          echo "VERSION=$want" >> "$GITHUB_ENV"
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: android-latest
+          name: fpvDESK for Android ${{ env.VERSION }}
+          prerelease: false
+          make_latest: false
+          files: fpvDESK-android.apk
+          body: |
+            **fpvDESK for Android by B2FPV**: watch analog and HDZero (beta) FPV video on an Android phone or tablet, with an
+            RTL8812BU USB Wi-Fi adapter. With a spectrum analyzer that shows the free channels.
+
+            - Android 10 or newer, a 64-bit phone or tablet whose USB-C port does **USB 3**. Some phones only do USB 2:
+              the app tells you.
+            - A **USB 3** OTG adapter or cable for the Wi-Fi adapter.
+            - Download **fpvDESK-android.apk** on the phone and open it. Android asks whether to allow installing from
+              your browser: allow it. If you had the test build from before December 23, 2026, uninstall that first.
+            - Plug in the adapter and allow USB access when asked.
+
+            The receiver inside is [fpvDROID](https://github.com/Auburn/fpvDROID) by Auburn, with the HDZero decoder by
+            kepyur. GPL-2.0; the source is this repository's `android` folder over fpvDROID at the commit named there.
