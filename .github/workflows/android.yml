@@ -1,9 +1,6 @@
-# Builds fpvDESK for Android: fpvDROID's Android app (analog and HDZero), unchanged inside, with B2FPV's name, icon and
-# red (android/brand_android.py). From the Actions tab: "Android" -> "Run workflow".
-# The APK goes to the "android-latest" pre-release (replaced each time), not to the desktop releases.
-# Signing: with the FPVDESK_ANDROID_KEYSTORE (base64 PKCS12, alias fpvdesk) and FPVDESK_ANDROID_KEYSTORE_PASSWORD
-# secrets set, every APK carries the same key and installs over the last one. Without them it is signed with a
-# throwaway key, so a newer one only installs after the old one is uninstalled.
+# Builds fpvDESK for Android: fpvDROID's Android app (analog and HDZero) with B2FPV's name, icon and look
+# (android/brand_android.py). The APK, the screens and the tests' results go to the android-build branch; it is published
+# once it carries the release key (android-upload.yml).
 name: Android
 on:
   workflow_dispatch:
@@ -16,8 +13,8 @@ concurrency:
   group: android
   cancel-in-progress: true
 env:
-  FPVDROID_COMMIT: ea1b7795213090836c23eefeac8e692a15aa9bcf  # the one the desktop apps use
-  VERSION: 0.3.0
+  FPVDROID_COMMIT: 20dc7eb827c565ea8df8015b4960578e23506a4e  # the one the desktop apps use
+  VERSION: 0.6.0
 jobs:
   apk:
     runs-on: ubuntu-latest
@@ -50,47 +47,36 @@ jobs:
           key: gradle-${{ hashFiles('fpvDROID/android/**/*.kts', 'fpvDROID/android/gradle.properties') }}
           restore-keys: gradle-
 
-      - name: Signing key
-        env:
-          KEYSTORE: ${{ secrets.FPVDESK_ANDROID_KEYSTORE }}
-          KEYSTORE_PASSWORD: ${{ secrets.FPVDESK_ANDROID_KEYSTORE_PASSWORD }}
+      # how the screens look and whether the app's own tests hold, for whoever reviews the build
+      - name: Screens and tests
+        working-directory: fpvDROID
         run: |
-          if [ -n "$KEYSTORE" ]; then
-            tr -d '[:space:]' <<< "$KEYSTORE" | base64 -d > "$RUNNER_TEMP/fpvdesk.p12"
-            pw="$KEYSTORE_PASSWORD"
-            echo "Signing with the fpvDESK release key"
-          else
-            pw=$(openssl rand -hex 24)
-            keytool -genkeypair -storetype PKCS12 -keystore "$RUNNER_TEMP/fpvdesk.p12" -alias fpvdesk -keyalg RSA \
-              -keysize 2048 -validity 10000 -storepass "$pw" -dname "CN=Beginner to FPV, O=B2FPV, C=US"
-            echo "::warning::No FPVDESK_ANDROID_KEYSTORE secret: signed with a throwaway key"
-          fi
+          mkdir -p "$RUNNER_TEMP/out/screens"
+          nix-shell --run "cd android && gradle --no-daemon -q testDebugUnitTest --tests '*MenuScreenshotTest' -Pshots=$RUNNER_TEMP/out/screens" \
+            2>&1 | tail -60 | tee "$RUNNER_TEMP/out/screens.txt"
+          nix-shell --run "cd android && gradle --no-daemon testDebugUnitTest --continue" > "$RUNNER_TEMP/out/tests.txt" 2>&1 || true
+          grep -E "FAILED|tests completed|BUILD" "$RUNNER_TEMP/out/tests.txt" | head -60 || true
+
+      # built with a throwaway key; the release key is not on GitHub. Whoever has it signs this APK again and pushes it as
+      # the android-upload branch (android-upload.yml), which checks the key and publishes it
+      - name: Throwaway key
+        run: |
+          pw=$(openssl rand -hex 24)
           echo "::add-mask::$pw"
+          keytool -genkeypair -storetype PKCS12 -keystore "$RUNNER_TEMP/fpvdesk.p12" -alias fpvdesk -keyalg RSA \
+            -keysize 2048 -validity 10000 -storepass "$pw" -dname "CN=fpvDESK test build"
           echo "FPVDROID_KEYSTORE=$RUNNER_TEMP/fpvdesk.p12" >> "$GITHUB_ENV"
           echo "FPVDROID_KEYSTORE_PASSWORD=$pw" >> "$GITHUB_ENV"
-
       - name: Build
         working-directory: fpvDROID
         run: nix-shell --run "scripts/build-android.sh release"
-      - name: Name it
-        run: cp fpvDROID/android/app/build/outputs/apk/release/app-release.apk fpvDESK-android.apk && ls -la fpvDESK-android.apk
-      - uses: actions/upload-artifact@v4
-        with:
-          name: fpvDESK-android
-          path: fpvDESK-android.apk
-      - name: Publish (android-latest pre-release)
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: android-latest
-          name: fpvDESK for Android (test build)
-          prerelease: true
-          make_latest: false
-          files: fpvDESK-android.apk
-          body: |
-            **fpvDESK for Android by B2FPV**: analog and HDZero FPV video on an Android phone or tablet, with an
-            RTL8812BU USB Wi-Fi adapter on a USB-C OTG adapter. The receiver inside is
-            [fpvDROID](https://github.com/Auburn/fpvDROID) by Auburn, with B2FPV's name, icon and colours.
-
-            - Android 10 or newer, 64-bit (arm64) phone or tablet with USB-C.
-            - Download **fpvDESK-android.apk** on the phone, open it, and allow installing from your browser when Android asks.
-            - Plug in the adapter, allow USB access when asked.
+      - name: Hand it over (the android-build branch, replaced each time)
+        if: always()
+        run: |
+          cd "$RUNNER_TEMP/out"
+          cp "$GITHUB_WORKSPACE/fpvDROID/android/app/build/outputs/apk/release/app-release.apk" fpvDESK-android-unsigned.apk || true
+          echo "$GITHUB_SHA" > commit.txt
+          git init -q -b android-build .
+          git -c user.name=fpvdesk -c user.email=fpvdesk@users.noreply.github.com add -A
+          git -c user.name=fpvdesk -c user.email=fpvdesk@users.noreply.github.com commit -qm "Android build of $GITHUB_SHA (test key: do not install)"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/$GITHUB_REPOSITORY" android-build
