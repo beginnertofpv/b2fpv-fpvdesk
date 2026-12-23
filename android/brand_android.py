@@ -139,7 +139,11 @@ edit(kt / "SpectrumPage.kt", [
 # ---- what the app calls itself on screen, the way to B2FPV, and where files go
 edit(kt / "StatusLine.kt", [
     ('label(ctx, "fpvDROID", 11f, Skin.TEXT_3, medium = true).apply { letterSpacing = 0.32f }',
-     'label(ctx, "", 14f, Skin.TEXT, medium = true).apply { text = B2fpv.wordmark(); typeface = B2fpv.DISPLAY; letterSpacing = 0.06f }')])
+     'label(ctx, "", 14f, Skin.TEXT, medium = true).apply { text = B2fpv.wordmark(); typeface = B2fpv.DISPLAY; letterSpacing = 0.06f }'),
+    # the name always, while the menu is open, with the words after it
+    ('wordmark.visibility = if (st.quiet) VISIBLE else GONE', 'wordmark.visibility = if (menuOpen) VISIBLE else GONE'),
+    ('addView(detail, LayoutParams(0, -2, 1f))', 'addView(detail, LayoutParams(0, -2, 1f).apply { marginStart = dpi(16f); topMargin = dpi(1.5f) })'),
+])
 edit(kt / "DevOptions.kt", [("        // the button, and at the row's other end which build this is", "        B2fpv.addLinks(page)\n        // the button, and at the row's other end which build this is")])
 edit(kt / "DevFolder.kt", [('const val PATH = "Download/fpvDROID"', 'const val PATH = "Download/fpvDESK"')])
 edit(kt / "DvrFolder.kt", [('const val PATH = "Movies/fpvDROID"', 'const val PATH = "Movies/fpvDESK"')])
