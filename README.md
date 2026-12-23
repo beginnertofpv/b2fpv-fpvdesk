@@ -2,8 +2,8 @@
 
 # fpvDESK by B2FPV
 
-**Watch your FPV video on your computer. No goggles, no video receiver.** Plug a cheap RTL8812BU USB Wi-Fi
-adapter into a Mac or a Windows PC and fpvDESK turns it into a 5.8 GHz receiver for **analog** video (NTSC/PAL, in
+**Watch your FPV video on your computer or Android phone. No goggles, no video receiver.** Plug a cheap RTL8812BU USB Wi-Fi
+adapter into a Mac, a Windows PC or an Android phone and fpvDESK turns it into a 5.8 GHz receiver for **analog** video (NTSC/PAL, in
 colour). It has a channel scanner and a spectrum analyser that shows what's on
 the air.
 
@@ -12,14 +12,16 @@ the air.
 &nbsp;&nbsp;|&nbsp;&nbsp;
 <a href="https://github.com/beginnertofpv/b2fpv-fpvdesk/releases/latest/download/fpvDESK-windows-setup.exe">⬇ Download for Windows</a>
 &nbsp;&nbsp;|&nbsp;&nbsp;
+<a href="https://github.com/beginnertofpv/b2fpv-fpvdesk/releases/download/android-latest/fpvDESK-android.apk">⬇ Download for Android</a>
+&nbsp;&nbsp;|&nbsp;&nbsp;
 <a href="https://beginnertofpv.github.io/b2fpv-fpvdesk/">Open in your browser</a>
 </h3>
 
 ![fpvDESK showing a quad's live analog video](docs/fpvdesk-live-macbook.jpg)
 
 Made by [Beginner to FPV](https://b2fpv.com). Quick-start page on our site: **[b2fpv.com/pages/fpvdesk](https://b2fpv.com/pages/fpvdesk)**. The receiver inside, the bit that does the actual radio magic, is
-[fpvDROID](https://github.com/Auburn/fpvDROID) by Auburn, its analog half. fpvDESK is **analog only**: HDZero is
-not in it. Windows USB fixes come from
+[fpvDROID](https://github.com/Auburn/fpvDROID) by Auburn, its analog half. On computers fpvDESK is **analog only**. The Android
+app also has fpvDROID's HDZero receiver, as a beta. Windows USB fixes come from
 [Play RX](https://github.com/scerstt/PlayRX), which also inspired the picture clean-ups, recording, OBS feed, USB
 check and Windows installer. The picture controls, screenshots, signal alarm, auto-record and keep-awake follow
 [FPV_Snowcatcher](https://github.com/Astro-Pete/fpv-snowcatcher) by Astro-Pete. All GPL-2.0, like this.
@@ -44,6 +46,25 @@ The apps are under **[Releases](../../releases)**. The web version runs right in
 | One-time setup | none | the installer does it ([or by hand](#windows-first-time-only)) | on Windows, the same WinUSB driver |
 
 Neither one is signed with a paid Apple or Microsoft certificate yet, hence the warnings.
+
+## Android
+
+![fpvDESK for Android: the Spectrum page, with sample signals](docs/fpvdesk-android-spectrum.jpg)
+
+> **Brand new, testers wanted.** It builds and passes its checks, but nobody has reported back from a real phone yet.
+> If you try it, tell us which phone you have and whether you got a picture.
+
+- **[Download fpvDESK-android.apk](https://github.com/beginnertofpv/b2fpv-fpvdesk/releases/download/android-latest/fpvDESK-android.apk)** on the phone and open it. Android asks whether to allow
+  installing from your browser: allow it. If you had the test build from before December 23, 2026, uninstall that first.
+- Needs **Android 10 or newer** and a 64-bit phone or tablet whose USB-C port does **USB 3**. Some phones only do
+  USB 2, and the app tells you if so.
+- Needs a **USB 3** OTG adapter or cable, and the same RTL8812BU Wi-Fi adapter as below.
+- Plug in the adapter, allow USB access when asked, then hit **Scan**.
+- Watches **analog**, and **HDZero (beta)**. The Spectrum page lists the free channels.
+- Recordings go to Movies/fpvDESK.
+
+It is fpvDROID with the B2FPV look and a few extras: the changes are in [`android/`](android), and GitHub builds it
+(**Actions** → **Android**).
 
 ## What you need
 
