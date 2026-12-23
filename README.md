@@ -7,6 +7,8 @@ adapter into a Mac, a Windows PC or an Android phone and fpvDESK turns it into a
 colour). It has a channel scanner and a spectrum analyser that shows what's on
 the air.
 
+<p align="center"><strong>New here? Just click your device. The download starts by itself. You don't need a GitHub account.</strong></p>
+
 <h3 align="center">
 <a href="https://github.com/beginnertofpv/b2fpv-fpvdesk/releases/latest/download/fpvDESK-mac.zip">⬇ Download for Mac</a>
 &nbsp;&nbsp;|&nbsp;&nbsp;
