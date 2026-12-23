@@ -113,7 +113,7 @@ void Recorder::loop() {
       f.par_den = 1000;
       f.fps_num = _pal ? 50 : 60000;
       f.fps_den = _pal ? 1 : 1001;
-      f.bitrate = 6000000;  // ~2.7 GB an hour: plenty for 720 x 480 at 60
+      f.bitrate = h > 600 ? 12000000 : 6000000;  // ~2.7 GB an hour: plenty for 720 x 480 at 60; HDZero's 720p twice that
       if (!out.open(fs::u8path(file).wstring(), f)) {
         std::lock_guard<std::mutex> l(_m);
         _error = out.error();

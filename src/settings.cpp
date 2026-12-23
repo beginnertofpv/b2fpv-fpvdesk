@@ -47,7 +47,6 @@ void Settings::load() {
   json j;
   try { f >> j; } catch (...) { return; }
   get(j, "hdzero", hdzero);
-  hdzero = false;  // analog only
   std::string b;
   get(j, "band", b);
   if (b.size() == 1 && std::string("RFABEL").find(b[0]) != std::string::npos) band = b[0];

@@ -1,4 +1,4 @@
-// fpvDESK: an FPV video receiver for the desktop (macOS first), analog only, over an RTL8812BU Wi-Fi adapter.
+// fpvDESK: an FPV video receiver for the desktop (macOS first), analog and HDZero (beta), over an RTL8812BU Wi-Fi adapter.
 // The radio, the decoders and the spectrum are fpvDROID's (github.com/Auburn/fpvDROID, GPL-2.0); this file is the
 // window around them: the picture, the Channel / Spectrum / Picture / Radio tabs, the keyboard, and the adapter's
 // life (found, switched to USB 3, opened, lost, found again).
@@ -64,8 +64,9 @@
 #endif
 
 // built into the program (cmake/embed.cmake)
-extern const unsigned char fpvdesk_bebas[], fpvdesk_barlow[], fpvdesk_barlow_semibold[];
-extern const unsigned long fpvdesk_bebas_size, fpvdesk_barlow_size, fpvdesk_barlow_semibold_size;
+extern const unsigned char fpvdesk_bebas[], fpvdesk_barlow[], fpvdesk_barlow_semibold[], fpvdesk_osd_font[];
+extern const unsigned long fpvdesk_bebas_size, fpvdesk_barlow_size, fpvdesk_barlow_semibold_size,
+    fpvdesk_osd_font_size;
 
 using nlohmann::json;
 using namespace fpvdesk;
@@ -201,6 +202,7 @@ bool weak_signal(const json &st) {
 // The picture: the radio's frames (on its decode thread) into a buffer the window uploads
 
 std::atomic<bool> g_sharp_osd{true}, g_hd{false};
+std::atomic<bool> g_analog{true};  // the watch is analog: the clean-ups are for its noise and fringes, not for HDZero
 FrameTap g_tap;  // whole pictures for the OBS feed and the recorder  // Settings::sharp_osd, hd (the UI thread sets them)
 
 struct Picture {
@@ -241,8 +243,9 @@ struct Picture {
     }
     const size_t row = size_t(w) * 4;
     const int y0 = std::clamp(f.y0, 0, h), y1 = std::clamp(f.y1, 0, h);
-    const bool hd = g_hd.load(std::memory_order_relaxed) && finished > 0;
-    const bool sharp = g_sharp_osd.load(std::memory_order_relaxed);
+    const bool analog = g_analog.load(std::memory_order_relaxed);
+    const bool hd = analog && g_hd.load(std::memory_order_relaxed) && finished > 0;
+    const bool sharp = analog && g_sharp_osd.load(std::memory_order_relaxed);
     for (int y = y0; y < y1; y++) {
       uint8_t *dst = px.data() + row * y;
       if (hd) was.assign(dst, dst + row);
@@ -465,6 +468,8 @@ double pilot_mhz_near(App &a, double mhz, bool hdz) {
 void watch_current(App &a, bool fresh) {
   if (!a.open() || a.s.channel_mhz <= 0) return;
   const double mhz = pilot_mhz_near(a, a.s.channel_mhz, a.s.hdzero);
+  g_analog = !a.s.hdzero;
+  if (a.s.hdzero) g_too_strong = false;  // (an analog watch's notice)
   a.radio->watch(mhz * 1e6, a.s.hdzero ? kp::Kind::Hdz : kp::Kind::Analog);
   a.scanning = false;
   if (fresh) g_pic.clear();
@@ -482,6 +487,25 @@ void start_scan(App &a) {
   a.radio->scan(a.s.channel_mhz > 0 ? a.s.channel_mhz * 1e6 : 0, a.s.hdzero ? kp::Kind::Hdz : kp::Kind::Analog);
   a.scanning = true;
   g_pic.clear();
+}
+
+// The analog / HDZero switch: the same frequency, if it is one of the other system's channels
+void set_system(App &a, bool hdz) {
+  if (a.s.hdzero == hdz) return;
+  a.s.hdzero = hdz;
+  if (hdz && a.s.band != 'L') a.s.band = 'R';
+  bool keep = false;
+  for (const auto &c : hdz ? hdz_channels(a.s.band) : analog_channels(a.s.band)) keep |= c.mhz == a.s.channel_mhz;
+  if (!keep) a.s.channel_mhz = (hdz ? hdz_channels(a.s.band) : analog_channels(a.s.band))[0].mhz;
+  a.s.save();
+  watch_current(a, true);
+}
+
+// The picture's shape: HDZero's comes from its VTX, an analog camera's is the setting
+bool shown_wide(const App &a) {
+  if (a.status.value("kind", "") == "hdzero" && a.status.contains("video") && a.status["video"].contains("aspect"))
+    return a.status["video"].value("aspect", "") == "16:9";
+  return a.s.wide;
 }
 
 std::pair<double, double> sweep_span(const App &a) {
@@ -560,7 +584,7 @@ void toggle_recording(App &a) {
     return;
   }
   const bool pal = a.status.contains("video") && a.status["video"].value("std", "").rfind("PAL", 0) == 0;
-  a.rec.start(a.s.wide, pal);
+  a.rec.start(shown_wide(a), pal);
 }
 
 // Auto-record (after FPV_Snowcatcher's): on once the picture has held a second, off once it has been gone for five
@@ -603,7 +627,7 @@ void screenshot(App &a) {
   std::strftime(name, sizeof name, "fpvDESK-%Y-%m-%d-%H%M%S.png", std::localtime(&now));
   const std::string path = Recorder::folder() + "/" + name;
   a.tell(std::string("Saved ") + name);
-  std::thread([px = std::move(px), w, h, wide = a.s.wide, path] {
+  std::thread([px = std::move(px), w, h, wide = shown_wide(a), path] {
     const int oh = 720, ow = wide ? 1280 : 960;
     std::vector<uint8_t> out(size_t(ow) * oh * 3);
     for (int y = 0; y < oh; y++) {
@@ -641,7 +665,7 @@ void open_folder(const std::string &dir) {
 
 // Auto starts at 20 MS/s from now on: every start at 40 would cost this computer lost data and stops first
 void remember_20(App &a, const char *why) {
-  if (a.s.auto20 || !a.s.rate40 || a.s.rate_hold) return;
+  if (a.s.auto20 || !a.s.rate40 || a.s.rate_hold || a.s.hdzero) return;  // (HDZero is always at 40)
   KP_LOGI("radio: Auto will start at 20 MS/s from now on (%s)", why);
   a.s.auto20 = true;
   a.s.save();
@@ -686,6 +710,8 @@ void follow_radio(App &a) {
     a.scanning = false;
     const double mhz = a.status.value("watch_hz", 0.0) / 1e6;
     const bool hdz = a.status.value("kind", "") == "hdzero";
+    g_analog = !hdz;
+    if (hdz) g_too_strong = false;
     if (mhz > 0) {
       auto c = channel_at(mhz, a.s.band);
       a.s.channel_mhz = c ? c->mhz : int(std::lround(mhz));
@@ -793,6 +819,13 @@ std::pair<std::string, ImU32> status_line(App &a) {
     const std::string name = (hdz ? "HDZero " : "") + channel_name(mhz, a.s.band);
     const bool locked = st.contains("video") && st["video"].value("locked", false);
     if (g_too_strong) return {"Signal too strong: move the quad a few feet from the adapter, or lower its VTX power", kWarn};
+    if (hdz && st.contains("hdz") && !st["hdz"].value("decoded", true))
+      return {"This HDZero VTX sends " + st["hdz"].value("mode", "a mode") + ", which fpvDESK can't show: set it to 720p60", kWarn};
+    if (hdz && a.usb_clean >= 0 && a.usb_clean < .97f) {
+      std::snprintf(b, sizeof b, "HDZero needs a full-speed USB 3 port: %.0f %% of the data is lost here. Try another port",
+                    (1 - a.usb_clean) * 100);
+      return {b, kWarn};
+    }
     std::snprintf(b, sizeof b, "%s %s (%.0f MHz)",
                   weak_signal(st) ? "Weak signal on" : locked ? "Watching" : "No picture on", name.c_str(), mhz);
     return {b, locked ? kLive : kWarn};
@@ -824,8 +857,19 @@ void gauge(ImDrawList *dl, ImVec2 c, float r, float x, ImU32 col, const char *va
 }
 
 void tab_channel(App &a) {
+  section("System");
+  const int sys = segmented("sys", {"Analog", "HDZero (beta)"}, a.s.hdzero ? 1 : 0);
+  if (sys >= 0) set_system(a, sys == 1);
+  if (a.s.hdzero) ImGui::TextWrapped("Beta: made on test signals, not yet with a real HDZero quad. Tell us how it goes!");
+
   section("Band");
-  {
+  if (a.s.hdzero) {
+    const int b = segmented("hband", {"Raceband", "Lowband"}, a.s.band == 'L' ? 1 : 0);
+    if (b >= 0) {
+      a.s.band = b == 1 ? 'L' : 'R';
+      a.s.save();
+    }
+  } else {
     std::vector<std::string> names;
     int cur = 0;
     for (int i = 0; i < 6; i++) {
@@ -870,7 +914,7 @@ void tab_channel(App &a) {
                     ImVec2(-1, ImGui::GetFontSize() * 2.2f)))
     start_scan(a);
   ImGui::EndDisabled();
-  ImGui::TextDisabled("Scan looks on every analog channel.");
+  ImGui::TextDisabled("Scan checks the analog channels, then HDZero.");
 
   section("Record");
   if (a.rec.recording()) {
@@ -938,7 +982,6 @@ void tab_channel(App &a) {
       for (const auto &p : a.status["pilots"]) {
         const double mhz = p.value("mhz", 0.0);
         const bool hdz = p.value("kind", "") == "hdzero";
-        if (hdz) continue;  // analog only
         std::string name = p.value("name", "");
         if (name.empty()) name = channel_name(mhz, a.s.band);
         ImGui::TableNextRow();
@@ -970,6 +1013,8 @@ ImU32 air_colour(Air x) {
                           : IM_COL32(90, 90, 100, 255);
 }
 
+bool is_hdzero(const json &signal) { return signal.value("kind", "").rfind("hdzero", 0) == 0; }
+
 // The channels fpvDESK suggests from: Raceband, or all of the 5.8 GHz bands; not E4, E7 and E8, at and past the band's
 // edges, which many places do not allow.
 std::vector<PlanChannel> plan_channels(const App &a, bool raceband) {
@@ -982,10 +1027,18 @@ std::vector<PlanChannel> plan_channels(const App &a, bool raceband) {
   return v;
 }
 
-void watch_from_spectrum(App &a, double mhz) {
+void watch_from_spectrum(App &a, double mhz, bool hdz) {
   auto ch = channel_at(mhz, a.s.band);
-  if (ch) a.s.band = ch->band;
-  pick_channel(a, ch ? ch->mhz : int(std::lround(mhz)), false);
+  if (hdz) {  // on one of its own channels: the nearest to the block's middle
+    double bd = 8;
+    ch.reset();
+    for (char b : {'R', 'L'})
+      for (const auto &c : hdz_channels(b))
+        if (std::fabs(c.mhz - mhz) < bd) bd = std::fabs(c.mhz - mhz), ch = c, a.s.band = b;
+  } else if (ch) {
+    a.s.band = ch->band;
+  }
+  pick_channel(a, ch ? ch->mhz : int(std::lround(mhz)), hdz);
   a.go(App::TabChannel);
 }
 
@@ -1026,13 +1079,22 @@ void tab_spectrum(App &a) {
       if (!kind.empty() && kind != "analog") continue;
       const double mhz = c.value("mhz", 0.0);
       ImGui::PushID(shown++);
-      if (ImGui::SmallButton("Watch")) watch_from_spectrum(a, mhz);
+      if (ImGui::SmallButton("Watch")) watch_from_spectrum(a, mhz, false);
       ImGui::SameLine();
       ImGui::Text("%s  %.0f MHz  %.0f dB", channel_name(mhz, a.s.band).c_str(), mhz, c.value("snr", 0.0));
       ImGui::PopID();
     }
   if (sp.contains("signals"))
     for (const auto &s : sp["signals"]) {
+      if (is_hdzero(s)) {
+        const double mhz = (s.value("lo_mhz", 0.0) + s.value("hi_mhz", 0.0)) / 2;
+        ImGui::PushID(shown++);
+        if (ImGui::SmallButton("Watch")) watch_from_spectrum(a, mhz, true);
+        ImGui::SameLine();
+        ImGui::Text("%s  %s", s.value("label", "HDZero").c_str(), channel_name(mhz, 'R').c_str());
+        ImGui::PopID();
+        continue;
+      }
       ImGui::BulletText("%s  %.0f-%.0f MHz%s", s.value("label", "?").c_str(), s.value("lo_mhz", 0.0),
                         s.value("hi_mhz", 0.0), s.value("active", true) ? "" : "  (idle)");
       shown++;
@@ -1106,7 +1168,7 @@ void tab_picture(App &a) {
     a.s.wide = sh == 1;
     changed = true;
   }
-  ImGui::TextDisabled("Your camera's shape.");
+  ImGui::TextDisabled("An analog camera's shape. HDZero's comes from its VTX.");
   section("Scaling");
   const int f = segmented("fit", {"Fit", "Stretch", "Crop"}, int(a.s.fit));
   if (f >= 0) {
@@ -1129,6 +1191,8 @@ void tab_picture(App &a) {
   pic |= ImGui::Checkbox("Auto levels (black and white from the camera)", &a.s.auto_levels);
   pic |= ImGui::Checkbox("Sharp OSD (crisp OSD text, no rainbow edges)", &a.s.sharp_osd);
   pic |= ImGui::Checkbox("Extra smoothing (calms the still parts)", &a.s.hd);
+  section("HDZero");
+  pic |= ImGui::Checkbox("Show the flight controller's OSD  (O)", &a.s.osd);
   section("Brightness and colour");
   bool adj = false;
   const auto slider = [&](const char *id, float *v, float lo, float hi, float zero, const char *name) {
@@ -1301,9 +1365,7 @@ void draw_picture(App &a, GLuint tex, int tw, int th, Rect area) {
   const float aw = area.b.x - area.a.x, ah = area.b.y - area.a.y;
   const bool have = tw > 0 && th > 0 && now_s() - g_pic.last_s < 1.0;
   if (have) {
-    float aspect = a.s.wide ? 16.f / 9 : 4.f / 3;
-    if (a.status.value("kind", "") == "hdzero" && a.status.contains("video"))
-      aspect = a.status["video"].value("aspect", "4:3") == "16:9" ? 16.f / 9 : 4.f / 3;
+    const float aspect = shown_wide(a) ? 16.f / 9 : 4.f / 3;
     float w, h;
     if (a.s.fit == Fit::Stretch) {
       w = aw;
@@ -1395,6 +1457,9 @@ void spectrum_step(App &a, int dir) {
     if (c[k].mhz == a.s.channel_mhz) i = int(k);
   a.s.channel_mhz = c[i < 0 ? 0 : (i + dir + int(c.size())) % int(c.size())].mhz;
   a.s.hdzero = false;
+  if (a.spectrum.contains("signals"))  // an HDZero VTX heard there: WATCH is for it
+    for (const auto &s : a.spectrum["signals"])
+      a.s.hdzero |= is_hdzero(s) && std::fabs((s.value("lo_mhz", 0.0) + s.value("hi_mhz", 0.0)) / 2 - a.s.channel_mhz) < 8;
   a.s.save();
 }
 
@@ -1552,7 +1617,7 @@ void draw_spectrum(App &a, Rect area) {
       const double mhz = c.value("mhz", 0.0);
       if (mhz < lo || mhz > hi) continue;
       const std::string kind = c.value("kind", "");
-      const bool watchable = kind.empty() || kind == "analog";
+      const bool watchable = kind.empty() || kind == "analog" || kind.rfind("hdzero", 0) == 0;
       const ImVec2 p(X(mhz), Y(c.value("snr", 0.0)));
       dl->AddCircleFilled(p, 4.5f, watchable ? kLive : kIdle);
       if (watchable) {
@@ -1560,6 +1625,14 @@ void draw_spectrum(App &a, Rect area) {
         dl->AddText(ImVec2(p.x + 8, p.y - 16), IM_COL32(240, 240, 245, 255), n.c_str());
       }
       hits.push_back({mhz, kind});
+    }
+
+  if (sp.contains("signals"))  // an HDZero block without a carrier of its own in the list
+    for (const auto &s : sp["signals"]) {
+      const double mhz = (s.value("lo_mhz", 0.0) + s.value("hi_mhz", 0.0)) / 2;
+      bool has = !is_hdzero(s) || mhz < lo || mhz > hi;
+      for (const auto &h : hits) has |= std::fabs(h.mhz - mhz) < 10 && h.kind.rfind("hdzero", 0) == 0;
+      if (!has) hits.push_back({mhz, "hdzero"});
     }
 
   // the waterfall: the last minute, now at the top
@@ -1617,7 +1690,8 @@ void draw_spectrum(App &a, Rect area) {
     const Hit *hit = nullptr;
     for (const auto &h : hits)
       if (std::fabs(h.mhz - mhz) < 6 && (!hit || std::fabs(h.mhz - mhz) < std::fabs(hit->mhz - mhz))) hit = &h;
-    const bool other = hit && !hit->kind.empty() && hit->kind != "analog";
+    const bool hit_hdz = hit && hit->kind.rfind("hdzero", 0) == 0;
+    const bool other = hit && !hit_hdz && !hit->kind.empty() && hit->kind != "analog";
     // the nearest channel of the band shown, and of any
     std::string t;
     char b[160];
@@ -1630,7 +1704,7 @@ void draw_spectrum(App &a, Rect area) {
       t += b;
     }
     if (hit) {
-      const bool hdz = hit->kind.rfind("hdzero", 0) == 0;
+      const bool hdz = hit_hdz;
       std::snprintf(b, sizeof b, "\n%s %s, %.0f MHz: %s",
                     hdz ? "HDZero" : hit->kind == "dji" ? "DJI" : hit->kind == "wifi" ? "Wi-Fi" : other ? "Digital" : "Analog",
                     channel_name(hit->mhz, a.s.band).c_str(), hit->mhz, other ? "can't be watched" : "click to watch");
@@ -1638,7 +1712,7 @@ void draw_spectrum(App &a, Rect area) {
     }
     ImGui::SetTooltip("%s", t.c_str());
     if (a.sp_drag && ImGui::IsMouseReleased(0) && io.MouseDragMaxDistanceSqr[0] < 16) {
-      if (hit && !other) watch_from_spectrum(a, hit->mhz);
+      if (hit && !other) watch_from_spectrum(a, hit->mhz, hit_hdz);
       else if (!dji)  // an empty place: choose the channel nearest to it, and go on sweeping
         for (const auto &c : analog_channels(a.s.band))
           if (std::fabs(c.mhz - mhz) < 10) a.s.channel_mhz = c.mhz, a.s.save();
@@ -1746,6 +1820,12 @@ void keys(App &a) {
     a.s.save();
   }
   if (ImGui::IsKeyPressed(ImGuiKey_R, false)) toggle_recording(a);
+  if (ImGui::IsKeyPressed(ImGuiKey_H, false) && a.tab != App::TabSpectrum) set_system(a, !a.s.hdzero);
+  if (ImGui::IsKeyPressed(ImGuiKey_O, false)) {
+    a.s.osd = !a.s.osd;
+    a.s.save();
+    if (a.radio) apply_picture(a);
+  }
   if (a.tab == App::TabSpectrum) {
     if (ImGui::IsKeyPressed(ImGuiKey_RightArrow)) spectrum_step(a, 1);
     if (ImGui::IsKeyPressed(ImGuiKey_LeftArrow)) spectrum_step(a, -1);
@@ -1925,6 +2005,9 @@ int main(int argc, char **argv) {
   load_script();
 
   a.radio = std::make_unique<kp::Radio>([](const kp::Frame &f) { g_pic.take(f); });
+  if (!bmp_argb(fpvdesk_osd_font, fpvdesk_osd_font_size, a.font_px, a.font_w, a.font_h) ||
+      !a.radio->set_osd_font(a.font_px.data(), a.font_w, a.font_h))
+    KP_LOGW("osd: the built-in font did not load");
   apply_all(a, false);
 
   if (!glfwInit()) return 1;

@@ -107,7 +107,7 @@ jobs:
             fpvDESK-windows-setup.exe
             fpvDESK-windows-x64.zip
           body: |
-            **fpvDESK by B2FPV**: analog FPV video on your computer, with a cheap RTL8812BU USB Wi-Fi adapter.
+            **fpvDESK by B2FPV**: analog FPV video on your computer (HDZero as a beta), with a cheap RTL8812BU USB Wi-Fi adapter.
 
             - **Mac** (Apple Silicon and Intel, macOS 12+): download **fpvDESK-mac.zip**, unzip, drag fpvDESK into
               Applications. The first time, macOS blocks it: System Settings -> Privacy & Security -> Open Anyway.

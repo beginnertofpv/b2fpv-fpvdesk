@@ -4,7 +4,7 @@
 
 **Watch your FPV video on your computer. No goggles, no video receiver.** Plug a cheap RTL8812BU USB Wi-Fi
 adapter into a Mac or a Windows PC and fpvDESK turns it into a 5.8 GHz receiver for **analog** video (NTSC/PAL, in
-colour). It has a channel scanner and a spectrum analyser that shows what's on
+colour), with **HDZero as a beta**. It has a channel scanner and a spectrum analyser that shows what's on
 the air.
 
 <h3 align="center">
@@ -18,8 +18,7 @@ the air.
 ![fpvDESK showing a quad's live analog video](docs/fpvdesk-live-macbook.jpg)
 
 Made by [Beginner to FPV](https://b2fpv.com). Quick-start page on our site: **[b2fpv.com/pages/fpvdesk](https://b2fpv.com/pages/fpvdesk)**. The receiver inside, the bit that does the actual radio magic, is
-[fpvDROID](https://github.com/Auburn/fpvDROID) by Auburn, its analog half. fpvDESK is **analog only**: HDZero is
-not in it. Windows USB fixes come from
+[fpvDROID](https://github.com/Auburn/fpvDROID) by Auburn. Windows USB fixes come from
 [Play RX](https://github.com/scerstt/PlayRX), which also inspired the picture clean-ups, recording, OBS feed, USB
 check and Windows installer. The picture controls, screenshots, signal alarm, auto-record and keep-awake follow
 [FPV_Snowcatcher](https://github.com/Astro-Pete/fpv-snowcatcher) by Astro-Pete. All GPL-2.0, like this.
@@ -38,7 +37,7 @@ The apps are under **[Releases](../../releases)**. The web version runs right in
 |---|---|---|---|
 | What | [`fpvDESK-mac.zip`](https://github.com/beginnertofpv/b2fpv-fpvdesk/releases/latest/download/fpvDESK-mac.zip) | [`fpvDESK-windows-setup.exe`](https://github.com/beginnertofpv/b2fpv-fpvdesk/releases/latest/download/fpvDESK-windows-setup.exe) | [open it](https://beginnertofpv.github.io/b2fpv-fpvdesk/) |
 | Runs on | macOS 12+, Apple Silicon or Intel | Windows 10 / 11, 64-bit | Chrome or Edge on a computer |
-| Video | Analog | Analog | Analog |
+| Video | Analog, HDZero (beta) | Analog, HDZero (beta) | Analog |
 | Install | Unzip, drag **fpvDESK** into Applications | Plug in the adapter, run the installer | nothing |
 | First launch | macOS blocks it: System Settings → Privacy & Security → **Open Anyway** | "Unknown publisher": **More info** → **Run anyway** | click **Connect**, pick the adapter |
 | One-time setup | none | the installer does it ([or by hand](#windows-first-time-only)) | on Windows, the same WinUSB driver |
@@ -53,8 +52,8 @@ Neither one is signed with a paid Apple or Microsoft certificate yet, hence the 
   adapters **don't** work.
 - A **USB 3** port, straight into the computer if you can. USB 2 doesn't have the speed for video, and some hubs
   only do USB 2. On a Mac with only USB-C, a plain USB-C to USB-A adapter is fine.
-- Something to watch: a quad or any 5.8 GHz **analog** video transmitter. Digital systems (HDZero, DJI, Walksnail)
-  show up on the spectrum but can't be watched.
+- Something to watch: a quad or any 5.8 GHz **analog** video transmitter, or an **HDZero** one (beta: see below).
+  DJI and Walksnail show up on the spectrum but can't be watched.
 
 ## Windows: first time only
 
@@ -86,8 +85,8 @@ It then stops working as Wi-Fi on that PC. To undo it: Device Manager → the ad
 
 1. Plug in the adapter and open fpvDESK. It switches the adapter to USB 3 and starts the radio, which takes a few
    seconds. The line under **B2FPV FPVDESK** tells you what's going on.
-2. **Channel**: pick a band and a channel, or hit **Scan**. On the very first run it scans by
-   itself.
+2. **Channel**: pick Analog or HDZero, a band and a channel, or hit **Scan** (analog, then HDZero). On the very
+   first run it scans by itself.
 3. **Spectrum**: what is on the air, live. LED bars or a line, a waterfall of the last minute, peak hold, freeze
    (Space), zoom (scroll) and move (drag). It lists the analog signals it hears (click one to watch it), labels DJI,
    HDZero and Wi-Fi, shows which channels are free, and picks channels for 2 to 6 pilots flying together. CH - and
@@ -115,9 +114,20 @@ It then stops working as Wi-Fi on that PC. To undo it: Device Manager → the ad
 | Up / Down | Previous / next band |
 | 1-8 | Channel 1-8 of the band |
 | S | Scan |
+| H | Analog / HDZero |
+| O | HDZero OSD on / off |
 | R | Record on / off |
 | P | Screenshot |
 | I | Status pill on/off |
+
+## HDZero (beta)
+
+fpvDESK can show HDZero with the flight controller's OSD. **It has only been tested with generated signals, not a real
+HDZero quad**, so please [open an issue](../../issues) or tell the B2FPV group how it goes. Two things to know:
+
+- **It needs a USB 3 port that keeps up at full speed.** Analog can drop to half speed, HDZero can't. If the port
+  loses data, fpvDESK says so: try another one. **Radio → Check the USB** helps.
+- Set the VTX to **720p60** if another mode doesn't show.
 
 ## When something's off
 
@@ -176,8 +186,7 @@ GitHub builds both apps on every release: **Actions** → **Build fpvDESK** → 
 - The chip's in-place stall fix (fpvDROID's `WSDR_WEDGE_US`, armed only on Android there) is on from the start
   here. On a MacBook Air it took the stream from a few blocks at a time to full rate.
 - The fonts (Bebas Neue, Barlow Condensed) are built into the program (`cmake/embed.cmake`).
-- Analog only: the build leaves out fpvDROID's HDZero decoder (`dsp/hdz`, `radio_hdz.cpp`, `hdz_watch.cpp`,
-  `hdz_scan.cpp`, `osd_draw.cpp`). `src/no_hdzero.cpp` stands in for the few pieces the radio links to.
+- HDZero is fpvDROID's decoder (`dsp/hdz`), with its OSD font (`assets/BTFL_000.bmp`).
 
 ## License
 

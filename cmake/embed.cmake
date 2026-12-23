@@ -1,4 +1,4 @@
-# fpvDESK: files built into the program (the fonts), so it is one file on Windows and
+# fpvDESK: files built into the program (the fonts and the HDZero OSD font), so it is one file on Windows and
 # needs nothing beside it anywhere. Run as: cmake -DOUT=embedded.cpp -DFILES="name=path|name=path" -P embed.cmake
 # Each file becomes   extern const unsigned char fpvdesk_<name>[]; extern const unsigned long fpvdesk_<name>_size;
 # SPDX-License-Identifier: GPL-2.0-only
