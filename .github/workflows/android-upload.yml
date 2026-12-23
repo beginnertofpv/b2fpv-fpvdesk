@@ -18,7 +18,8 @@ jobs:
           signer=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
           aapt=$(ls "$ANDROID_HOME"/build-tools/*/aapt2 | sort -V | tail -1)
           "$signer" verify --print-certs fpvDESK-android.apk | tee certs.txt
-          grep -qx "Signer #1 certificate SHA-256 digest: $RELEASE_CERT_SHA256" certs.txt
+          # every certificate it is signed with (the tool's wording differs between versions) is the release key's
+          [ "$(sed -n 's/.*certificate SHA-256 digest: //p' certs.txt | sort -u)" = "$RELEASE_CERT_SHA256" ]
           want=${GITHUB_REF_NAME#android-upload/}
           "$aapt" dump badging fpvDESK-android.apk | head -1 | tee badge.txt
           grep -q "name='com.b2fpv.fpvdesk'" badge.txt
