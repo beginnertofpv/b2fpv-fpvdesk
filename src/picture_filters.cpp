@@ -7,43 +7,40 @@
 #include <cstdlib>
 
 namespace fpvdesk {
-namespace {
-
-
-}  // namespace
-
+// This runs for every pixel of the picture on the decoder's own thread, so it must stay cheap: plain arrays, and no
+// thread_local touched inside a loop. MEASURED: with thread_local vectors used directly in the loops the Windows
+// build (MinGW looks each one up through a function call) took 161 % of a core at 60 pictures a second, against 33 %
+// on Linux: the decoder fell behind and threw blocks of the picture away.
 void sharp_osd_row(uint8_t *row, const uint8_t *above, int w) {
-  constexpr int R = 4, K = 2 * R + 1;
-  // brightness 0..255 (integer), then its min and max over +-R (van Herk / Gil-Werman: a few passes, any R)
-  static thread_local std::vector<int16_t> y, lo, hi, f, g;
-  y.resize(w);
-  for (int x = 0; x < w; x++) {
-    const uint8_t *p = row + 4 * x;
-    y[x] = static_cast<int16_t>((77 * p[0] + 150 * p[1] + 29 * p[2]) >> 8);
-  }
-  const auto window = [&](std::vector<int16_t> &out, int r, bool max) {
-    const int k = 2 * r + 1, n = w + 2 * r;
-    f.resize(n);
-    g.resize(n);
-    const int16_t pad = max ? -1 : 256;
-    const auto at = [&](int i) { return i < r || i >= w + r ? pad : y[i - r]; };
-    const auto pick = [max](int16_t a, int16_t b) { return max ? std::max(a, b) : std::min(a, b); };
-    for (int i = 0; i < n; i++) f[i] = (i % k == 0) ? at(i) : pick(f[i - 1], at(i));
-    for (int i = n - 1; i >= 0; i--) g[i] = (i % k == k - 1 || i == n - 1) ? at(i) : pick(g[i + 1], at(i));
-    out.resize(w);
-    for (int x = 0; x < w; x++) out[x] = pick(g[x], f[x + k - 1]);
+  constexpr int R = 4, kMaxW = 2048;
+  if (w <= 0 || w > kMaxW) return;
+  const auto bright = [](const uint8_t *p) { return static_cast<int16_t>((77 * p[0] + 150 * p[1] + 29 * p[2]) >> 8); };
+  int16_t y[kMaxW], lo[kMaxW], hi[kMaxW];
+  int16_t a[kMaxW + 2 * R], b[kMaxW + 2 * R];
+  for (int x = 0; x < w; x++) y[x] = bright(row + 4 * x);
+  // the least and the most over +-R: over 2, 4, 8, then 9 in a row, each from the one before
+  const auto least = [](int16_t p, int16_t q) { return std::min(p, q); };
+  const auto most = [](int16_t p, int16_t q) { return std::max(p, q); };
+  const auto window = [&](int16_t *out, int16_t pad, auto pick) {
+    const int n = w + 2 * R;
+    std::fill(a, a + R, pad);
+    std::copy(y, y + w, a + R);
+    std::fill(a + R + w, a + n, pad);
+    for (int i = 0; i < n - 1; i++) b[i] = pick(a[i], a[i + 1]);
+    for (int i = 0; i < n - 3; i++) b[i] = pick(b[i], b[i + 2]);
+    for (int i = 0; i < n - 7; i++) b[i] = pick(b[i], b[i + 4]);
+    for (int x = 0; x < w; x++) out[x] = pick(b[x], a[x + 2 * R]);
   };
-  window(lo, R, false);
-  window(hi, R, true);
-  (void)K;
+  window(lo, 256, least);
+  window(hi, -1, most);
   if (above) {  // the steps at the tops and bottoms of letters: the row above, +-1
+    int16_t up[kMaxW + 2];
+    for (int x = 0; x < w; x++) up[x + 1] = bright(above + 4 * x);
+    up[0] = up[1];
+    up[w + 1] = up[w];
     for (int x = 0; x < w; x++) {
-      for (int j = std::max(0, x - 1); j <= std::min(w - 1, x + 1); j++) {
-        const uint8_t *p = above + 4 * j;
-        const int16_t v = static_cast<int16_t>((77 * p[0] + 150 * p[1] + 29 * p[2]) >> 8);
-        lo[x] = std::min(lo[x], v);
-        hi[x] = std::max(hi[x], v);
-      }
+      lo[x] = std::min(lo[x], std::min(up[x], std::min(up[x + 1], up[x + 2])));
+      hi[x] = std::max(hi[x], std::max(up[x], std::max(up[x + 1], up[x + 2])));
     }
   }
   // fade: 0 at a span of half black-to-white, 1 past 0.8 of it

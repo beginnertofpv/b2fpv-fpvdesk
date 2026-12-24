@@ -92,6 +92,8 @@ void UsbCheck::finish(double now_s, const json &st, const UsbCheckInfo &info) {
   const bool watching = st.value("mode", "") == "watch" && _s0.value("mode", "") == "watch";
   const double lost = (num(st, "dropped") - num(_s0, "dropped")) / secs;
   const double skipped = (num(st, "stream_dropped") - num(_s0, "stream_dropped")) / secs;
+  // what this computer threw away itself, because the picture took it too long to draw
+  const double behind = (num(st, "decode_dropped") - num(_s0, "decode_dropped")) / secs;
   const long long restarts = num(st, "restarts") - num(_s0, "restarts");
   const double fps = _samples ? _fps_sum / _samples : 0, snr = _samples ? _snr_sum / _samples : 0;
   const double lock = _samples ? double(_locked) / _samples : 0;
@@ -109,6 +111,10 @@ void UsbCheck::finish(double now_s, const json &st, const UsbCheckInfo &info) {
     _verdict = Verdict::Bad;
     _headline = "This USB port is dropping the stream";
     _advice = "Try the computer's other USB port, without a hub or dongle if you can, and close heavy programs.";
+  } else if (behind > 5) {
+    _verdict = Verdict::Bad;
+    _headline = "This computer isn't keeping up with the picture";
+    _advice = "The USB port is fine. Close heavy programs, and in the Picture tab turn off the noise filter and Sharp OSD.";
   } else if (lost > 0.5 || (lock > 0.9 && fps < 50) || _dsp_max > 0.9 || _dec_max > 0.9) {
     _verdict = Verdict::Fair;
     _headline = "Mostly fine, with some losses";
@@ -138,6 +144,7 @@ void UsbCheck::finish(double now_s, const json &st, const UsbCheckInfo &info) {
          (_strong ? ", signal too strong" : "") + "\n";
     r += fmt("Stream: %.1f blocks lost/s, %.1f late blocks skipped/s", lost, skipped) + ", " +
          std::to_string(restarts) + " restarts\n";
+    r += fmt("Drawing: %.1f pieces thrown away/s (computer too slow)", behind) + "\n";
     r += fmt("Load (max): radio %.0f %%, decoder %.0f %%", _dsp_max * 100, _dec_max * 100) + "\n";
   }
   r += fmt("Over %.0f s", secs) + "\n";
