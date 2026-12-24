@@ -1,0 +1,41 @@
+# Makes a tested Windows build the current release, with the Mac app of the release before it (unchanged).
+# Runs when a branch promote/vX.Y.Z is pushed; the names below say which files it takes.
+name: Promote
+on:
+  push:
+    branches: ["promote/*"]
+permissions:
+  contents: write
+jobs:
+  promote:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: v0.5.2
+      WINDOWS_FROM: v0.5.2-test1
+      MAC_FROM: v0.5.0
+      SOURCE: 6b5c20d4732e383083548360b1c59d8cef2e086c
+    steps:
+      - run: |
+          set -euo pipefail
+          gh release download "$WINDOWS_FROM" -p 'fpvDESK-windows-*' -D f
+          gh release download "$MAC_FROM" -p fpvDESK-mac.zip -D f
+          unzip -tq f/fpvDESK-mac.zip; unzip -tq f/fpvDESK-windows-x64.zip
+          head -c2 f/fpvDESK-windows-setup.exe | grep -q MZ
+          ls -l f; sha256sum f/*
+          cat > notes.md <<'N'
+          **fpvDESK by B2FPV**: analog FPV video on your computer, with a cheap RTL8812BU USB Wi-Fi adapter.
+
+          **Windows: update to this one.** It fixes the torn, choppy picture in 0.5.0. Install it over the old version.
+          - Sharp OSD no longer slows the app down so much that it throws away pieces of the picture.
+          - A slower computer now gets a lighter picture instead of a torn one, and the app tells you.
+          - The Mac app is the same as in 0.5.0: Mac users have nothing to update.
+
+          **Download**
+          - **Mac** (Apple Silicon and Intel, macOS 12+): **fpvDESK-mac.zip**. Unzip, drag fpvDESK into Applications. The first time, macOS blocks it: System Settings -> Privacy & Security -> Open Anyway.
+          - **Windows** (10/11, 64-bit): **fpvDESK-windows-setup.exe**. Run it with the adapter plugged in. Windows may warn about an unknown publisher: More info -> Run anyway. (**fpvDESK-windows-x64.zip** is the app alone, no installer; the adapter then needs the WinUSB driver from Zadig, as its README says.)
+
+          Still rough? Radio tab -> Check the USB, and send us the report in the B2FPV Facebook group.
+          N
+          gh release create "$TAG" f/* --target "$SOURCE" --title "fpvDESK $TAG" --notes-file notes.md --latest
