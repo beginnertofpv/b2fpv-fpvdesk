@@ -132,7 +132,7 @@ add_custom_command(OUTPUT ${EMBEDDED}
   DEPENDS ${EMBED_DEPS} ${CMAKE_CURRENT_SOURCE_DIR}/cmake/embed.cmake VERBATIM)
 add_library(fpvdesk_embedded STATIC ${EMBEDDED})
 
-set(FPVDESK_VERSION 0.5.0)
+set(FPVDESK_VERSION 0.5.1)
 set(APP_SOURCES src/main.cpp src/adapter.cpp src/bmp.cpp src/settings.cpp src/picture_filters.cpp src/usb_check.cpp
     src/feed_server.cpp src/recorder.cpp src/instance.cpp src/window_mode.cpp
     src/spectrum_log.cpp)
@@ -146,6 +146,8 @@ elseif(WIN32)
 else()
   list(APPEND APP_SOURCES src/h264_file_stub.cpp)
 endif()
+# (the picture's clean-ups work on every pixel: -O3 lets the compiler do many at a time)
+set_source_files_properties(src/picture_filters.cpp PROPERTIES COMPILE_OPTIONS "-O3")
 function(fpvdesk_app target)
   target_include_directories(${target} PRIVATE src third_party/json third_party/stb ${N}/radio)
   target_link_libraries(${target} PRIVATE fpvdroid_dsp hdz_headers wsdrcore imgui fpvdesk_embedded Threads::Threads)

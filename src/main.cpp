@@ -1241,6 +1241,7 @@ void tab_radio(App &a) {
                 st.value("decode_load", 0.0) * 100);
     ImGui::Text("Dropped: %lld   restarts: %lld", (long long)st.value("dropped", 0LL),
                 (long long)st.value("restarts", 0LL));
+    ImGui::Text("Thrown away while drawing: %lld", (long long)st.value("decode_dropped", 0LL));
     if (st.value("fallback", false)) ImGui::TextColored(ImVec4(1, .6f, .2f, 1), "Fell back to 20 MS/s");
   }
 #ifndef FPVDESK_SIMULATED
