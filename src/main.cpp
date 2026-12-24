@@ -311,6 +311,12 @@ struct App {
     tab = t;
     force_tab = t;
   }
+  // A computer that cannot keep up throws pieces of the picture away, which tears it. The app then does less, a step
+  // at a time, until it keeps up (follow_load); the settings themselves stay as chosen. 0: everything as chosen.
+  // 1: no picture clean-ups. 2: and one antenna. 3: and 20 MS/s.
+  int light = 0;
+  double load_t = 0, load_lost = 0, load_hold = 0;
+  int load_bad = 0;
   bool panel = true;
   bool scanning = false;
   GLFWwindow *win = nullptr;
@@ -531,15 +537,15 @@ void start_sweep(App &a) {
 void apply_adjust(App &a) { g_pic.set_adjust({a.s.brightness, a.s.contrast, a.s.saturation, a.s.mono}); }
 
 void apply_picture(App &a) {
-  g_sharp_osd = a.s.sharp_osd;
-  g_hd = a.s.hd;
+  g_sharp_osd = a.s.sharp_osd && a.light < 1;
+  g_hd = a.s.hd && a.light < 1;
   kp::PictureOpts p;
   p.comb = a.s.comb;
   p.smooth_lines = a.s.smooth_lines;
   p.strips = a.s.low_latency;
   p.hold_torn = a.s.hold_torn;
   p.auto_levels = a.s.auto_levels;
-  p.noise_filter = a.s.noise_filter;
+  p.noise_filter = a.s.noise_filter && a.light < 1;
   a.radio->set_picture(p);
   a.radio->set_osd_shown(a.s.osd);
 }
@@ -651,12 +657,12 @@ void remember_20(App &a, const char *why) {
 void apply_all(App &a, bool rewatch) {
   if (!a.radio) return;
   apply_picture(a);
-  a.radio->set_diversity(a.s.diversity == 1 ? kp::Diversity::Combine
+  a.radio->set_diversity(a.light >= 2 ? kp::Diversity::Off : a.s.diversity == 1 ? kp::Diversity::Combine
                          : a.s.diversity == 2 ? kp::Diversity::Best
                                               : kp::Diversity::Off);
   a.radio->set_blind_spot_repair(a.s.blind_spot_repair);
   const bool auto_rate = a.s.rate40 && !a.s.rate_hold;
-  bool changed = a.radio->set_watch_rate(!a.s.rate40 || (auto_rate && a.start20) ? 2 : 1, !a.s.rate_hold);
+  bool changed = a.radio->set_watch_rate(!a.s.rate40 || a.light >= 3 || (auto_rate && a.start20) ? 2 : 1, !a.s.rate_hold);
   changed |= a.radio->set_gain(a.s.gain_auto ? -1.0 : double(a.s.gain_db));
   changed |= a.radio->set_offset_tuning(a.s.offset_tune);
   if (rewatch && changed && a.open() && a.status.value("mode", "") == "watch") watch_current(a, false);
@@ -677,6 +683,29 @@ void follow_usb(App &a, double t) {
     a.usb_t = t;
     a.usb_lost = lost;
   }
+}
+
+// Pieces of the picture this computer threw away because it could not keep up: more than 25 a second for three
+// seconds running, and the app does less (App::light). Never by itself back up, or the picture would tear again.
+void follow_load(App &a, double t) {
+  const bool watching = a.open() && a.status.value("mode", "") == "watch" && a.status.value("kind", "") != "hdzero" &&
+                        a.status.contains("video") && a.status["video"].value("locked", false);
+  const double lost = a.status.value("dropped", 0.0) + a.status.value("decode_dropped", 0.0);
+  if (!watching || lost < a.load_lost || t - a.load_t > 5) {
+    a.load_bad = 0;
+  } else if (t - a.load_t < 1) {
+    return;
+  } else {
+    a.load_bad = (lost - a.load_lost) / (t - a.load_t) > 25 ? a.load_bad + 1 : 0;
+  }
+  a.load_t = t;
+  a.load_lost = lost;
+  if (a.load_bad < 3 || a.light >= 3 || t < a.load_hold) return;
+  a.light++;
+  a.load_bad = 0;
+  a.load_hold = t + 6;
+  KP_LOGW("this computer is falling behind: doing less (step %d of 3)", a.light);
+  apply_all(a, true);
 }
 
 // After a scan the radio watches what it found: take that as the chosen channel
@@ -793,6 +822,7 @@ std::pair<std::string, ImU32> status_line(App &a) {
     const std::string name = (hdz ? "HDZero " : "") + channel_name(mhz, a.s.band);
     const bool locked = st.contains("video") && st["video"].value("locked", false);
     if (g_too_strong) return {"Signal too strong: move the quad a few feet from the adapter, or lower its VTX power", kWarn};
+    if (a.load_bad >= 2) return {"This computer is falling behind: close other programs", kWarn};
     std::snprintf(b, sizeof b, "%s %s (%.0f MHz)",
                   weak_signal(st) ? "Weak signal on" : locked ? "Watching" : "No picture on", name.c_str(), mhz);
     return {b, locked ? kLive : kWarn};
@@ -1125,6 +1155,16 @@ void tab_picture(App &a) {
   pic |= ImGui::Checkbox("Smooth lines (no stair-steps or shimmer)", &a.s.smooth_lines);
   pic |= ImGui::Checkbox("Low latency (draw each field as it decodes)", &a.s.low_latency);
   pic |= ImGui::Checkbox("Hold torn lines (no tear lines from interference)", &a.s.hold_torn);
+  if (a.light > 0) {
+    ImGui::TextWrapped("Lighter picture on: this computer was falling behind, so %s.",
+                       a.light == 1   ? "the picture clean-ups are off"
+                       : a.light == 2 ? "the picture clean-ups and the second antenna are off"
+                                      : "the clean-ups and the second antenna are off, at half the data rate");
+    if (ImGui::SmallButton("Try full quality again")) {
+      a.light = 0;
+      apply_all(a, true);
+    }
+  }
   pic |= ImGui::Checkbox("Noise filter (less speckle and grain)", &a.s.noise_filter);
   pic |= ImGui::Checkbox("Auto levels (black and white from the camera)", &a.s.auto_levels);
   pic |= ImGui::Checkbox("Sharp OSD (crisp OSD text, no rainbow edges)", &a.s.sharp_osd);
@@ -1186,8 +1226,8 @@ void tab_picture(App &a) {
       ImGui::TextColored(ImVec4(1, .45f, .35f, 1), "Not running: %s", a.feed_error.c_str());
     }
   }
-  g_sharp_osd = a.s.sharp_osd;
-  g_hd = a.s.hd;
+  g_sharp_osd = a.s.sharp_osd && a.light < 1;
+  g_hd = a.s.hd && a.light < 1;
   if (pic && a.radio) apply_picture(a);
   if (changed || pic) a.s.save();
 }
@@ -1922,6 +1962,19 @@ int main(int argc, char **argv) {
   // to the USB controller one at a time and a 40 MS/s stream loses parts
   default_env("LIBUSB_WINUSB_RAW_IO", "0x84");
   timeBeginPeriod(1);  // sleeps and timeouts wake on time
+  // ahead of ordinary programs, and not slowed down to save power while another window is in front (Windows 11 puts
+  // such a program on the slow cores): the video cannot wait
+  SetPriorityClass(GetCurrentProcess(), ABOVE_NORMAL_PRIORITY_CLASS);
+  {
+    struct { ULONG version, control, state; } full{1, 0x1 | 0x4, 0};  // PROCESS_POWER_THROTTLING_STATE: speed, timers
+    using Set = BOOL(WINAPI *)(HANDLE, int, LPVOID, DWORD);           // (Windows 8 and later; by name, as MinGW may lack it)
+    if (const auto set = reinterpret_cast<Set>(
+            reinterpret_cast<void *>(GetProcAddress(GetModuleHandleA("kernel32.dll"), "SetProcessInformation"))))
+      if (!set(GetCurrentProcess(), 4 /* ProcessPowerThrottling */, &full, sizeof full)) {
+        full.control = 0x1;  // Windows 10 knows only the speed
+        set(GetCurrentProcess(), 4, &full, sizeof full);
+      }
+  }
 #endif
   load_script();
 
@@ -1970,6 +2023,7 @@ int main(int argc, char **argv) {
   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
   int tw = 0, th = 0;
   uint64_t seen = ~0ull;
+  std::vector<uint8_t> up;  // the picture on its way to the texture
 
   a.link_thread = std::thread([&a] { link_loop(a); });
   const double t0 = now_s();
@@ -1992,6 +2046,7 @@ int main(int argc, char **argv) {
       try { a.status = json::parse(a.radio->status_json()); } catch (...) {}
       a.status_t = t;
       follow_usb(a, t);
+      follow_load(a, t);
       follow_radio(a);
       if (a.status.value("fallback", false)) remember_20(a, "it fell back from 40 MS/s");
       if (a.status.value("mode", "") == "watch" &&
@@ -2028,21 +2083,25 @@ int main(int argc, char **argv) {
       a.shown_tab = a.tab;
     }
 
-    // the newest picture to the texture
+    // the newest picture to the texture: copied under the lock, and handed to the graphics driver after it, for a
+    // driver can wait on the screen in there and the decoder waits for the same lock
     {
-      std::lock_guard<std::mutex> l(g_pic.m);
-      if (g_pic.version != seen && g_pic.w > 0) {
-        glBindTexture(GL_TEXTURE_2D, tex);
-        if (g_pic.w != tw || g_pic.h != th) {
-          tw = g_pic.w;
-          th = g_pic.h;
-          glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, tw, th, 0, GL_RGBA, GL_UNSIGNED_BYTE, g_pic.shown().data());
-        } else {
-          glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, tw, th, GL_RGBA, GL_UNSIGNED_BYTE, g_pic.shown().data());
-        }
+      bool fresh = false;
+      int nw = 0, nh = 0;
+      {
+        std::lock_guard<std::mutex> l(g_pic.m);
+        fresh = g_pic.version != seen && g_pic.w > 0;
+        if (fresh) up = g_pic.shown(), nw = g_pic.w, nh = g_pic.h;
+        if (g_pic.w == 0) tw = th = 0;
+        seen = g_pic.version;
       }
-      if (g_pic.w == 0) tw = th = 0;
-      seen = g_pic.version;
+      if (fresh) {
+        glBindTexture(GL_TEXTURE_2D, tex);
+        if (nw != tw || nh != th)
+          glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, tw = nw, th = nh, 0, GL_RGBA, GL_UNSIGNED_BYTE, up.data());
+        else
+          glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, tw, th, GL_RGBA, GL_UNSIGNED_BYTE, up.data());
+      }
     }
 
     ImGui_ImplOpenGL3_NewFrame();
