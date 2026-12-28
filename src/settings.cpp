@@ -15,8 +15,10 @@ namespace fs = std::filesystem;
 
 std::string Settings::dir() {
 #ifdef _WIN32
-  const char *appdata = std::getenv("APPDATA");
-  const fs::path d = fs::path(appdata ? appdata : ".") / "B2FPV" / "fpvDESK";
+  // the wide one: the plain getenv gives the PC's old 8-bit letters, and a name like José in it made path throw,
+  // before there was a window to say so
+  const wchar_t *appdata = _wgetenv(L"APPDATA");
+  const fs::path d = fs::path(appdata ? appdata : L".") / "B2FPV" / "fpvDESK";
 #else
   const char *home = std::getenv("HOME");
   const fs::path h = home ? home : ".";
@@ -28,7 +30,8 @@ std::string Settings::dir() {
 #endif
   std::error_code ec;
   fs::create_directories(d, ec);
-  return d.string();
+  const std::u8string u = d.u8string();  // UTF-8 everywhere: open files with fs::u8path
+  return std::string(u.begin(), u.end());
 }
 
 // window 1: settings.json; another window (instance.h): settings-2.json ...
@@ -42,7 +45,7 @@ template <class T> static void get(const json &j, const char *k, T &v) {
 
 void Settings::load() {
   obs_port = 8095 + window_number() - 1;  // each window its own, unless its settings say
-  std::ifstream f(dir() + "/" + file_name());
+  std::ifstream f(fs::u8path(dir() + "/" + file_name()));
   if (!f) return;
   json j;
   try { f >> j; } catch (...) { return; }
@@ -108,11 +111,11 @@ void Settings::save() const {
             {"offset_tune", offset_tune}, {"blind_spot_repair", blind_spot_repair}, {"gain_auto", gain_auto},
             {"gain_db", gain_db}, {"marks", int(marks)}, {"dji_model", dji_model}};
   const std::string p = dir() + "/" + file_name();
-  std::ofstream f(p + ".tmp");
+  std::ofstream f(fs::u8path(p + ".tmp"));
   f << j.dump(2);
   f.close();
   std::error_code ec;
-  fs::rename(p + ".tmp", p, ec);
+  fs::rename(fs::u8path(p + ".tmp"), fs::u8path(p), ec);
 }
 
 }  // namespace fpvdesk

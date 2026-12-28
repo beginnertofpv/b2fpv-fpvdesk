@@ -22,6 +22,7 @@
 #include <fstream>
 #include <map>
 #include <mutex>
+#include <exception>
 #include <optional>
 #include <string>
 #include <thread>
@@ -31,12 +32,12 @@
 #include "bmp.h"
 #include "imgui.h"
 #include "imgui_impl_glfw.h"
-#include "imgui_impl_opengl3.h"
 #include "json.hpp"
 #include "log.h"
 #include "radio.h"
 #include "picture_filters.h"
 #include "feed_server.h"
+#include "gfx.h"
 #include "frame_tap.h"
 #include "recorder.h"
 #include "instance.h"
@@ -317,6 +318,7 @@ struct App {
   int light = 0;
   double load_t = 0, load_lost = 0, load_hold = 0;
   int load_bad = 0;
+  bool started = false;  // the window has drawn for two seconds: this start worked
   bool panel = true;
   bool scanning = false;
   GLFWwindow *win = nullptr;
@@ -344,7 +346,7 @@ struct App {
   double zoom_lo = 0, zoom_hi = 0;    // the part of the band shown (0: all of it)
   double swept_lo = 0, swept_hi = 0;  // what the radio sweeps now
   double zoomed_t = 0;                // when the zoom last changed
-  GLuint wf_tex = 0;
+  gfx::Texture wf_tex;
   uint64_t wf_seen = ~0ull;
   Plan plan;
   double plan_t = -1e9;
@@ -1316,7 +1318,7 @@ void tab_radio(App &a) {
   ImGui::Dummy(ImVec2(0, 4));
   if (ImGui::Button("Open the log folder")) {
 #if defined(_WIN32)
-    ShellExecuteA(nullptr, "open", Settings::dir().c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+    ShellExecuteW(nullptr, L"open", fs::u8path(Settings::dir()).wstring().c_str(), nullptr, nullptr, SW_SHOWNORMAL);
 #elif defined(__APPLE__)
     if (std::system(("open \"" + Settings::dir() + "\"").c_str()) != 0) KP_LOGW("could not open the log folder");
 #else
@@ -1336,7 +1338,7 @@ struct Rect {
   ImVec2 a, b;
 };
 
-void draw_picture(App &a, GLuint tex, int tw, int th, Rect area) {
+void draw_picture(App &a, uint64_t tex, int tw, int th, Rect area) {
   ImDrawList *dl = ImGui::GetBackgroundDrawList();
   dl->AddRectFilled(area.a, area.b, IM_COL32(0, 0, 0, 255));
   const float aw = area.b.x - area.a.x, ah = area.b.y - area.a.y;
@@ -1360,7 +1362,7 @@ void draw_picture(App &a, GLuint tex, int tw, int th, Rect area) {
     h *= a.s.scale;
     const ImVec2 c((area.a.x + area.b.x) / 2, (area.a.y + area.b.y) / 2);
     dl->PushClipRect(area.a, area.b, true);
-    dl->AddImage((ImTextureID)(intptr_t)tex, ImVec2(c.x - w / 2, c.y - h / 2), ImVec2(c.x + w / 2, c.y + h / 2));
+    dl->AddImage((ImTextureID)tex, ImVec2(c.x - w / 2, c.y - h / 2), ImVec2(c.x + w / 2, c.y + h / 2));
     dl->PopClipRect();
   } else {
     const char *msg = a.link == Link::Open ? (a.status.value("mode", "") == "scan" ? "Scanning..."
@@ -1606,10 +1608,7 @@ void draw_spectrum(App &a, Rect area) {
   // the waterfall: the last minute, now at the top
   if (a.s.sp_waterfall && log.rows() && log.bins()) {
     const int w = int(log.bins()), h = SpectrumLog::kRows;
-    if (!a.wf_tex) {
-      glGenTextures(1, &a.wf_tex);
-      a.wf_seen = ~0ull;
-    }
+    if (!a.wf_tex) a.wf_seen = ~0ull;
     if (a.wf_seen != log.version()) {
       a.wf_seen = log.version();
       std::vector<uint8_t> px(size_t(w) * h * 4, 0);
@@ -1618,15 +1617,10 @@ void draw_spectrum(App &a, Rect area) {
           const float v = log.row(y)[size_t(x)];
           if (!std::isnan(v)) heat((v - 3) / 37, &px[(size_t(y) * w + x) * 4]);
         }
-      glBindTexture(GL_TEXTURE_2D, a.wf_tex);
-      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-      glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, px.data());
+      gfx::upload(a.wf_tex, px.data(), w, h, false);
     }
     const double f0 = first - bin / 2, f1 = first + (w - .5) * bin;
-    dl->AddImage((ImTextureID)(intptr_t)a.wf_tex, ImVec2(X(f0), wf.a.y), ImVec2(X(f1), wf.b.y));
+    dl->AddImage((ImTextureID)a.wf_tex.id, ImVec2(X(f0), wf.a.y), ImVec2(X(f1), wf.b.y));
   }
   dl->PopClipRect();
   if (a.s.sp_waterfall)
@@ -1827,8 +1821,7 @@ void load_script() {
 }
 void save_shot(const std::string &path, int w, int h) {
   std::vector<uint8_t> px(size_t(w) * h * 3);
-  glPixelStorei(GL_PACK_ALIGNMENT, 1);
-  glReadPixels(0, 0, w, h, GL_RGB, GL_UNSIGNED_BYTE, px.data());
+  if (!gfx::read_pixels(w, h, px.data())) return;
   FILE *f = std::fopen(path.c_str(), "wb");
   if (!f) return;
   std::fprintf(f, "P6\n%d %d\n255\n", w, h);
@@ -1935,8 +1928,111 @@ void load_fonts(float px, float global) {
 
 }  // namespace
 
+// ---------------------------------------------------------------------------------------------------------------
+// Starting: the app never goes away without a word
+
+// Says why the app cannot go on, in a window of the system's own where there is one, and in the log. Returns 1.
+int fatal(const std::string &what) {
+  KP_LOGE("cannot go on: %s", what.c_str());
+#ifdef _WIN32
+  const std::string msg = "fpvDESK " FPVDESK_VERSION " could not start.\n\n" + what +
+                          "\n\nUpdating your graphics driver often fixes this. If it does not, press Ctrl+C on this "
+                          "message to copy it and post it in the B2FPV Facebook group.";
+  const int n = MultiByteToWideChar(CP_UTF8, 0, msg.c_str(), -1, nullptr, 0);
+  std::wstring w(size_t(n), L'\0');
+  MultiByteToWideChar(CP_UTF8, 0, msg.c_str(), -1, w.data(), n);
+  MessageBoxW(nullptr, w.c_str(), L"fpvDESK", MB_OK | MB_ICONERROR | MB_SETFOREGROUND);
+#else
+  std::fprintf(stderr, "fpvDESK: %s\n", what.c_str());
+#endif
+  return 1;
+}
+
+#ifdef _WIN32
+[[noreturn]] void on_terminate() {
+  std::string what = "It stopped on an error it did not expect.";
+  if (const auto e = std::current_exception()) try { std::rethrow_exception(e); }
+    catch (const std::exception &x) { what = std::string("It stopped on an error: ") + x.what(); }
+    catch (...) {}
+  fatal(what);
+  std::_Exit(3);
+}
+LONG WINAPI on_crash(EXCEPTION_POINTERS *p) {
+  static std::atomic<bool> once{false};
+  if (once.exchange(true)) return EXCEPTION_EXECUTE_HANDLER;
+  const auto at = reinterpret_cast<uintptr_t>(p->ExceptionRecord->ExceptionAddress);
+  HMODULE m = nullptr;
+  char name[MAX_PATH] = "?";
+  if (GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                         reinterpret_cast<LPCSTR>(at), &m))
+    GetModuleFileNameA(m, name, sizeof name);
+  const char *file = std::strrchr(name, '\\');
+  char b[400];
+  std::snprintf(b, sizeof b, "It crashed: code 0x%08lx in %s at +0x%llx.", p->ExceptionRecord->ExceptionCode,
+                file ? file + 1 : name, (unsigned long long)(at - reinterpret_cast<uintptr_t>(m)));
+  fatal(b);
+  return EXCEPTION_EXECUTE_HANDLER;
+}
+#endif
+
+// A start leaves a note of how it draws, and takes it away once the window works. A note still there at the next
+// start: the last one died on the way (a graphics driver can take the app down with it), so draw the other way.
+// The way that worked is kept in graphics.txt.
+std::string note_path() { return Settings::dir() + "/starting-" + std::to_string(window_number()) + ".txt"; }
+std::string graphics_path() { return Settings::dir() + "/graphics.txt"; }
+std::string read_word(const std::string &path) {
+  std::ifstream f(fs::u8path(path));
+  std::string w;
+  f >> w;
+  return w;
+}
+void write_word(const std::string &path, const char *word) { std::ofstream(fs::u8path(path)) << word << "\n"; }
+const char *name_of(gfx::Kind k) { return k == gfx::Kind::OpenGL ? "opengl" : "direct3d"; }
+
+GLFWwindow *open_window(int w, int h, const std::string &title) {
+  std::string why;
+#ifdef _WIN32
+  gfx::Kind first = read_word(graphics_path()) == "direct3d" ? gfx::Kind::Direct3D : gfx::Kind::OpenGL;
+  if (const std::string last = read_word(note_path()); !last.empty()) {
+    first = last == "opengl" ? gfx::Kind::Direct3D : gfx::Kind::OpenGL;
+    KP_LOGW("the last start stopped while drawing with %s: trying %s", last.c_str(), name_of(first));
+  }
+  if (const char *e = std::getenv("FPVDESK_GRAPHICS"))
+    first = std::string(e) == "direct3d" ? gfx::Kind::Direct3D : gfx::Kind::OpenGL;
+  const gfx::Kind second = first == gfx::Kind::OpenGL ? gfx::Kind::Direct3D : gfx::Kind::OpenGL;
+  for (const gfx::Kind k : {first, second}) {
+    write_word(note_path(), name_of(k));
+    std::string no;
+    if (GLFWwindow *win = gfx::open(k, w, h, title.c_str(), no)) {
+      KP_LOGI("window: drawing with %s", name_of(k));
+      return win;
+    }
+    KP_LOGW("window: %s does not work here: %s", name_of(k), no.c_str());
+    why += (why.empty() ? "" : "\n") + no;
+  }
+  std::error_code ec;
+  fs::remove(fs::u8path(note_path()), ec);
+#else
+  if (GLFWwindow *win = gfx::open(gfx::Kind::OpenGL, w, h, title.c_str(), why)) return win;
+#endif
+  fatal("This computer's graphics could not open the window:\n" + why);
+  return nullptr;
+}
+
+void start_worked() {
+#ifdef _WIN32
+  std::error_code ec;
+  fs::remove(fs::u8path(note_path()), ec);
+  if (read_word(graphics_path()) != name_of(gfx::kind())) write_word(graphics_path(), name_of(gfx::kind()));
+#endif
+}
+
 int main(int argc, char **argv) {
   if (argc > 1 && std::strcmp(argv[1], "--usb3-switch") == 0) return usb3_switch_helper(argc, argv);
+#ifdef _WIN32
+  std::set_terminate(on_terminate);
+  SetUnhandledExceptionFilter(on_crash);
+#endif
   App a;
   claim_window_number(Settings::dir());  // before the settings: each window has its own
   a.s.load();
@@ -1947,9 +2043,13 @@ int main(int argc, char **argv) {
   {
     std::lock_guard<std::mutex> lk(g_log_m);
     const std::string logname = window_number() == 1 ? "fpvdesk.log" : "fpvdesk-" + std::to_string(window_number()) + ".log";
+#ifdef _WIN32
+    g_log = _wfopen(fs::u8path(Settings::dir() + "/" + logname).wstring().c_str(), L"a");
+#else
     g_log = std::fopen((Settings::dir() + "/" + logname).c_str(), "a");
     if (const char *home = std::getenv("HOME"); home && fs::is_directory(std::string(home) + "/fpvDESK"))
       g_log2 = std::fopen((std::string(home) + "/fpvDESK/" + logname).c_str(), "a");
+#endif
   }
   kp::set_log_sink(log_sink);
   KP_LOGI("fpvDESK " FPVDESK_VERSION " starting");
@@ -1981,21 +2081,16 @@ int main(int argc, char **argv) {
   a.radio = std::make_unique<kp::Radio>([](const kp::Frame &f) { g_pic.take(f); });
   apply_all(a, false);
 
-  if (!glfwInit()) return 1;
-  glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 3);
-  glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 2);
-  glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
-  glfwWindowHint(GLFW_OPENGL_FORWARD_COMPAT, GL_TRUE);
-#ifdef __APPLE__
-  glfwWindowHint(GLFW_COCOA_RETINA_FRAMEBUFFER, GL_TRUE);
-#endif
+  if (!glfwInit()) {
+    const char *why = nullptr;
+    glfwGetError(&why);
+    return fatal(std::string("Could not set up a window: ") + (why ? why : "unknown error"));
+  }
   const std::string title = "fpvDESK" + window_suffix() + "  |  B2FPV";
-  GLFWwindow *win = glfwCreateWindow(a.win_w, a.win_h, title.c_str(), nullptr, nullptr);
+  GLFWwindow *win = open_window(a.win_w, a.win_h, title);
   if (!win) return 1;
   a.win = win;
   glfwSetWindowSizeLimits(win, 800, 520, GLFW_DONT_CARE, GLFW_DONT_CARE);
-  glfwMakeContextCurrent(win);
-  glfwSwapInterval(1);
 
   IMGUI_CHECKVERSION();
   ImGui::CreateContext();
@@ -2011,16 +2106,9 @@ int main(int argc, char **argv) {
   load_fonts(ui, 1.f);
   if (ui > 1.01f) ImGui::GetStyle().ScaleAllSizes(ui);
 #endif
-  ImGui_ImplGlfw_InitForOpenGL(win, true);
-  ImGui_ImplOpenGL3_Init("#version 150");
+  gfx::init_imgui(win);
 
-  GLuint tex = 0;
-  glGenTextures(1, &tex);
-  glBindTexture(GL_TEXTURE_2D, tex);
-  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+  gfx::Texture tex;
   int tw = 0, th = 0;
   uint64_t seen = ~0ull;
   std::vector<uint8_t> up;  // the picture on its way to the texture
@@ -2096,15 +2184,13 @@ int main(int argc, char **argv) {
         seen = g_pic.version;
       }
       if (fresh) {
-        glBindTexture(GL_TEXTURE_2D, tex);
-        if (nw != tw || nh != th)
-          glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, tw = nw, th = nh, 0, GL_RGBA, GL_UNSIGNED_BYTE, up.data());
-        else
-          glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, tw, th, GL_RGBA, GL_UNSIGNED_BYTE, up.data());
+        gfx::upload(tex, up.data(), nw, nh, true);
+        tw = nw;
+        th = nh;
       }
     }
 
-    ImGui_ImplOpenGL3_NewFrame();
+    gfx::new_frame();
     ImGui_ImplGlfw_NewFrame();
     ImGui::NewFrame();
     keys(a);
@@ -2118,7 +2204,7 @@ int main(int argc, char **argv) {
     const Rect view{ImVec2(vp->Pos.x + pw, vp->Pos.y), ImVec2(vp->Pos.x + vp->Size.x, vp->Pos.y + vp->Size.y)};
     if (a.tab == App::TabSpectrum && a.panel) draw_spectrum(a, view);
     else {
-      draw_picture(a, tex, tw, th, view);
+      draw_picture(a, tex.id, tw, th, view);
       const ImVec2 mp = ImGui::GetIO().MousePos;
       if (ImGui::IsMouseDoubleClicked(0) && !ImGui::GetIO().WantCaptureMouse && mp.x >= view.a.x) toggle_fullscreen(a);
     }
@@ -2187,18 +2273,20 @@ int main(int argc, char **argv) {
     ImGui::Render();
     int fbw, fbh;
     glfwGetFramebufferSize(win, &fbw, &fbh);
-    glViewport(0, 0, fbw, fbh);
-    glClearColor(0, 0, 0, 1);
-    glClear(GL_COLOR_BUFFER_BIT);
-    ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
+    gfx::render(win);
     run_script(a, t - t0, fbw, fbh, win);
-    glfwSwapBuffers(win);
+    gfx::present(win);
+    if (!a.started && t - t0 > 2) {
+      a.started = true;
+      start_worked();
+    }
   }
 
   // closing: the adapter thread may be inside a USB call that never returns (a vanished adapter): wait 2 s at most
   keep_awake(false);
   a.quit = true;
   a.s.save();
+  start_worked();
   glfwHideWindow(win);
   std::atomic<bool> closed{false};
   std::thread([&] {
@@ -2211,10 +2299,7 @@ int main(int argc, char **argv) {
     KP_LOGW("closing: the adapter did not let go; leaving anyway");
     std::_Exit(0);
   }
-  ImGui_ImplOpenGL3_Shutdown();
-  ImGui_ImplGlfw_Shutdown();
-  ImGui::DestroyContext();
-  glfwDestroyWindow(win);
+  gfx::shutdown(win);
   glfwTerminate();
   KP_LOGI("fpvDESK closed");
   return 0;

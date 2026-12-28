@@ -37,8 +37,8 @@ std::string Recorder::folder() {
   if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_Videos, 0, nullptr, &videos))) p = fs::path(videos) / "fpvDESK";
   CoTaskMemFree(videos);
   if (p.empty()) {
-    const char *u = std::getenv("USERPROFILE");
-    p = fs::path(u ? u : ".") / "Videos" / "fpvDESK";
+    const wchar_t *u = _wgetenv(L"USERPROFILE");
+    p = fs::path(u ? u : L".") / "Videos" / "fpvDESK";
   }
 #else
   const char *h = std::getenv("HOME");
