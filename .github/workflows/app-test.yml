@@ -1,0 +1,72 @@
+# Runs the real app on a GitHub Windows PC and a GitHub Mac with no adapter: made-up analog and HDZero signals
+# (tests/make-sim.py) play as one. It watches, scans, records and takes screenshots; pictures, recordings and logs go
+# to the branch app-test-results. Runs on pushes to branches named test/...
+name: Test the app
+on:
+  push:
+    branches: ["test/**"]
+permissions:
+  contents: write
+jobs:
+  build-windows:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update -q && sudo apt-get install -y -q g++-mingw-w64-x86-64-posix ninja-build pkg-config zip
+      - run: scripts/build-windows.sh
+      - name: Test build
+        run: |
+          export PKG_CONFIG_LIBDIR="$PWD/deps/win-prefix/lib/pkgconfig" PKG_CONFIG_PATH=
+          cmake -S . -B build/win -DFPVDESK_SIM=ON >/dev/null
+          cmake --build build/win --target fpvdesk_sim fpvdesk_gen
+      - uses: actions/upload-artifact@v4
+        with:
+          name: win-sim
+          path: |
+            build/win/fpvdesk_sim.exe
+            build/win/fpvdesk_gen.exe
+  windows:
+    needs: [build-windows]
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: win-sim, path: bin }
+      - shell: bash
+        run: tests/run-app.sh bin/fpvdesk_sim.exe bin/fpvdesk_gen.exe out "$APPDATA/B2FPV/fpvDESK" "$USERPROFILE/Videos/fpvDESK"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: results-windows, path: out }
+  mac:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: ./build-mac.sh --no-open
+      - name: Test build
+        run: |
+          export PATH="$PWD/.tools/bin:$PATH" PKG_CONFIG_PATH="$PWD/deps/prefix/lib/pkgconfig"
+          cmake -S . -B build/app -DFPVDESK_SIM=ON >/dev/null
+          cmake --build build/app --target fpvdesk_sim fpvdesk_gen
+      - run: tests/run-app.sh build/app/fpvdesk_sim build/app/fpvdesk_gen out "$HOME/Library/Application Support/fpvDESK" "$HOME/Movies/fpvDESK"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: results-mac, path: out }
+  results:
+    needs: [windows, mac]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { path: results }
+      - run: |
+          rm -rf results/win-sim
+          sudo apt-get update -q && sudo apt-get install -y -q imagemagick ffmpeg
+          for f in results/*/*.ppm; do convert "$f" "${f%.ppm}.png" && rm "$f"; done
+          for f in results/*/*.mp4; do
+            { echo "== $f"; ffprobe -v error -count_frames -show_entries stream=codec_name,width,height,nb_read_frames,duration -of compact "$f"; } >> results/videos.txt 2>&1
+            ffmpeg -v error -ss 5 -i "$f" -frames:v 1 "${f%.mp4}-frame.png"
+          done || true
+          git config user.name "fpvDESK test" && git config user.email "actions@users.noreply.github.com"
+          git checkout -q --orphan app-test-results && git rm -rfq --cached . && git add -f results
+          git commit -qm "Results of ${GITHUB_SHA}" && git push -qf origin app-test-results

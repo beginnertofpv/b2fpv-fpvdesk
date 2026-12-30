@@ -39,9 +39,9 @@
 #include "feed_server.h"
 #include "gfx.h"
 #include "frame_tap.h"
+#include "osd_overlay.h"
 #include "recorder.h"
 #include "instance.h"
-#include "open_target.h"
 #include "settings.h"
 #include "signal_watch.h"
 #include "spectrum_log.h"
@@ -228,6 +228,8 @@ struct Picture {
   }
   const std::vector<uint8_t> &shown() const { return adjusted.empty() ? px : adjusted; }  // under m
   std::vector<uint8_t> px;
+  OsdOverlay osd;            // HDZero's OSD, over the picture
+  std::vector<uint8_t> out;  // a picture with it in
   int w = 0, h = 0;
   uint64_t version = 0;      // bumped by every frame (or strip)
   uint64_t finished = 0;     // whole pictures
@@ -262,13 +264,21 @@ struct Picture {
     if (f.finished()) {
       finished++;
       if (hd) denoise.frame_done();
-      g_tap.put(shown().data(), w, h);
+      osd.take(f.layer);
+      if (osd.empty() || g_tap.listeners.load(std::memory_order_relaxed) == 0) {
+        g_tap.put(shown().data(), w, h);
+      } else {
+        out = shown();
+        osd.burn(out.data(), w, h);
+        g_tap.put(out.data(), w, h);
+      }
     }
     last_s = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
   }
   void clear() {
     std::lock_guard<std::mutex> l(m);
     denoise.reset();
+    osd.clear();
     finished = 0;
     w = h = 0;
     px.clear();
@@ -433,11 +443,12 @@ void link_loop(App &a) {
 #endif
     a.link = Link::Opening;
     a.say("Starting the radio...");
-#ifndef FPVDESK_SIMULATED
-    set_open_target(ad.bus, ad.port);
-#endif
     try {
+#ifndef FPVDESK_SIMULATED
+      a.radio->open(-1, ad.bus, ad.port);  // (several adapters: one window each)
+#else
       a.radio->open(-1);
+#endif
       a.link = Link::Open;
       a.say("");
       a.just_opened = true;
@@ -501,6 +512,10 @@ void start_scan(App &a) {
 void set_system(App &a, bool hdz) {
   if (a.s.hdzero == hdz) return;
   a.s.hdzero = hdz;
+  if (a.light > 0) {  // (what the one was too heavy for says nothing of the other)
+    a.light = 0;
+    apply_all(a, true);
+  }
   if (hdz && a.s.band != 'L') a.s.band = 'R';
   bool keep = false;
   for (const auto &c : hdz ? hdz_channels(a.s.band) : analog_channels(a.s.band)) keep |= c.mhz == a.s.channel_mhz;
@@ -569,9 +584,10 @@ void apply_picture(App &a) {
   p.comb = a.s.comb;
   p.smooth_lines = a.s.smooth_lines;
   p.strips = a.s.low_latency;
-  p.hold_torn = a.s.hold_torn;
+  p.hold_frames = a.s.hold_torn ? 2 : 0;
   p.auto_levels = a.s.auto_levels;
   p.noise_filter = a.s.noise_filter && a.light < 1;
+  p.follow_carrier = a.light < 1;  // (weak signal recovery: at work only while the signal is weak)
   a.radio->set_picture(p);
   a.radio->set_osd_shown(a.s.osd);
 }
@@ -624,7 +640,10 @@ void screenshot(App &a) {
   int w = 0, h = 0;
   {
     std::lock_guard<std::mutex> l(g_pic.m);
-    if (now_s() - g_pic.last_s < 1) px = g_pic.shown(), w = g_pic.w, h = g_pic.h;
+    if (now_s() - g_pic.last_s < 1) {
+      px = g_pic.shown(), w = g_pic.w, h = g_pic.h;
+      g_pic.osd.burn(px.data(), w, h);
+    }
   }
   if (px.empty() || w < 2 || h < 2) {
     a.tell("No picture to save");
@@ -714,8 +733,7 @@ void follow_usb(App &a, double t) {
 // Pieces of the picture this computer threw away because it could not keep up: more than 25 a second for three
 // seconds running, and the app does less (App::light). Never by itself back up, or the picture would tear again.
 void follow_load(App &a, double t) {
-  const bool watching = a.open() && a.status.value("mode", "") == "watch" && a.status.value("kind", "") != "hdzero" &&
-                        a.status.contains("video") && a.status["video"].value("locked", false);
+  const bool watching = a.open() && a.status.value("mode", "") == "watch" && a.status.contains("video") && a.status["video"].value("locked", false);
   const double lost = a.status.value("dropped", 0.0) + a.status.value("decode_dropped", 0.0);
   if (!watching || lost < a.load_lost || t - a.load_t > 5) {
     a.load_bad = 0;
@@ -726,8 +744,11 @@ void follow_load(App &a, double t) {
   }
   a.load_t = t;
   a.load_lost = lost;
-  if (a.load_bad < 3 || a.light >= 3 || t < a.load_hold) return;
-  a.light++;
+  // HDZero has no clean-ups to leave out and no slower rate: only the second antenna can go, and past that the
+  // status line says that the computer is falling behind
+  const bool hdz = a.status.value("kind", "") == "hdzero";
+  if (a.load_bad < 3 || a.light >= (hdz ? 2 : 3) || t < a.load_hold) return;
+  a.light = hdz ? 2 : a.light + 1;
   a.load_bad = 0;
   a.load_hold = t + 6;
   KP_LOGW("this computer is falling behind: doing less (step %d of 3)", a.light);
@@ -1402,7 +1423,8 @@ struct Rect {
   ImVec2 a, b;
 };
 
-void draw_picture(App &a, uint64_t tex, int tw, int th, Rect area) {
+// osd: HDZero's OSD as a texture of its own (0: none), stretched over the whole picture
+void draw_picture(App &a, uint64_t tex, uint64_t osd, int tw, int th, Rect area) {
   ImDrawList *dl = ImGui::GetBackgroundDrawList();
   dl->AddRectFilled(area.a, area.b, IM_COL32(0, 0, 0, 255));
   const float aw = area.b.x - area.a.x, ah = area.b.y - area.a.y;
@@ -1425,6 +1447,7 @@ void draw_picture(App &a, uint64_t tex, int tw, int th, Rect area) {
     const ImVec2 c((area.a.x + area.b.x) / 2, (area.a.y + area.b.y) / 2);
     dl->PushClipRect(area.a, area.b, true);
     dl->AddImage((ImTextureID)tex, ImVec2(c.x - w / 2, c.y - h / 2), ImVec2(c.x + w / 2, c.y + h / 2));
+    if (osd) dl->AddImage((ImTextureID)osd, ImVec2(c.x - w / 2, c.y - h / 2), ImVec2(c.x + w / 2, c.y + h / 2));
     dl->PopClipRect();
   } else {
     const char *msg = a.link == Link::Open ? (a.status.value("mode", "") == "scan" ? "Scanning..."
@@ -1923,6 +1946,7 @@ void run_script(App &a, double t, int fbw, int fbh, GLFWwindow *win) {
     else if (w == "tab=radio") a.go(App::TabRadio);
     else if (w == "full") toggle_fullscreen(a);
     else if (w == "snap") screenshot(a);
+    else if (w == "rec") toggle_recording(a);
     else if (w.rfind("zoom=", 0) == 0) set_zoom(a, std::atof(w.c_str() + 5), std::atof(w.c_str() + w.find('-') + 1));
     else if (w == "line") a.s.sp_bars = !a.s.sp_bars;
     else if (w == "freeze") a.sp_frozen = !a.sp_frozen;
@@ -2158,7 +2182,8 @@ int main(int argc, char **argv) {
 #endif
   load_script();
 
-  a.radio = std::make_unique<kp::Radio>([](const kp::Frame &f) { g_pic.take(f); });
+  a.radio = std::make_unique<kp::Radio>([](const kp::Frame &f) { g_pic.take(f); }, kp::PictureKeeper{},
+                                         kp::FallbackRule::Computer);
   if (!bmp_argb(fpvdesk_osd_font, fpvdesk_osd_font_size, a.font_px, a.font_w, a.font_h) ||
       !a.radio->set_osd_font(a.font_px.data(), a.font_w, a.font_h))
     KP_LOGW("osd: the built-in font did not load");
@@ -2195,6 +2220,10 @@ int main(int argc, char **argv) {
   int tw = 0, th = 0;
   uint64_t seen = ~0ull;
   std::vector<uint8_t> up;  // the picture on its way to the texture
+  gfx::Texture osd_tex;     // HDZero's OSD
+  std::vector<uint8_t> osd_up;
+  uint64_t osd_seen = 0;
+  bool osd_on = false;
 
   a.link_thread = std::thread([&a] { link_loop(a); });
   const double t0 = now_s();
@@ -2258,14 +2287,19 @@ int main(int argc, char **argv) {
     // driver can wait on the screen in there and the decoder waits for the same lock
     {
       bool fresh = false;
-      int nw = 0, nh = 0;
+      int nw = 0, nh = 0, ow = 0, oh = 0;
       {
         std::lock_guard<std::mutex> l(g_pic.m);
         fresh = g_pic.version != seen && g_pic.w > 0;
         if (fresh) up = g_pic.shown(), nw = g_pic.w, nh = g_pic.h;
         if (g_pic.w == 0) tw = th = 0;
         seen = g_pic.version;
+        const OsdOverlay &o = g_pic.osd;
+        osd_on = !o.empty();
+        if (osd_on && o.version() != osd_seen) osd_up = o.pixels(), ow = o.width(), oh = o.height();
+        osd_seen = o.version();
       }
+      if (ow > 0) gfx::upload(osd_tex, osd_up.data(), ow, oh, true);
       if (fresh) {
         gfx::upload(tex, up.data(), nw, nh, true);
         tw = nw;
@@ -2287,7 +2321,7 @@ int main(int argc, char **argv) {
     const Rect view{ImVec2(vp->Pos.x + pw, vp->Pos.y), ImVec2(vp->Pos.x + vp->Size.x, vp->Pos.y + vp->Size.y)};
     if (a.tab == App::TabSpectrum && a.panel) draw_spectrum(a, view);
     else {
-      draw_picture(a, tex.id, tw, th, view);
+      draw_picture(a, tex.id, osd_on ? osd_tex.id : 0, tw, th, view);
       const ImVec2 mp = ImGui::GetIO().MousePos;
       if (ImGui::IsMouseDoubleClicked(0) && !ImGui::GetIO().WantCaptureMouse && mp.x >= view.a.x) toggle_fullscreen(a);
     }

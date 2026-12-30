@@ -8,7 +8,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 HERE=$(pwd)
 FPVDROID_URL=https://github.com/Auburn/fpvDROID
-FPVDROID_COMMIT=${FPVDROID_COMMIT:-20dc7eb827c565ea8df8015b4960578e23506a4e}  # tested with this one
+FPVDROID_COMMIT=${FPVDROID_COMMIT:-d3e67429e0b7f0ab388ebc2e3ddd95cd7bee278c}  # tested with this one
 GLFW_TAG=3.4
 TC="$HERE/cmake/mingw-w64.cmake"
 
