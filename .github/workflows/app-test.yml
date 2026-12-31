@@ -46,6 +46,8 @@ jobs:
         run: |
           export PATH="$PWD/.tools/bin:$PATH" PKG_CONFIG_PATH="$PWD/deps/prefix/lib/pkgconfig"
           cmake -S . -B build/app -DFPVDESK_SIM=ON >/dev/null
+          # (this Mac has no graphics chip: let the window be drawn in software, here only)
+          sed -i '' '/ADD_ATTRIB(NSOpenGLPFAAccelerated)/d' deps/glfw/src/nsgl_context.m
           cmake --build build/app --target fpvdesk_sim fpvdesk_gen
       - run: tests/run-app.sh build/app/fpvdesk_sim build/app/fpvdesk_gen out "$HOME/Library/Application Support/fpvDESK" "$HOME/Movies/fpvDESK"
       - uses: actions/upload-artifact@v4
