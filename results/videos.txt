@@ -1,0 +1,12 @@
+== results/results-mac/analog-ntsc-2026-12-31-200842.mp4
+stream|codec_name=h264|width=720|height=484|duration=12.865000|nb_read_frames=660
+== results/results-mac/hdzero-1080-2026-12-31-201024.mp4
+stream|codec_name=h264|width=1440|height=1080|duration=9.828333|nb_read_frames=127
+== results/results-mac/hdzero-720-2026-12-31-200945.mp4
+stream|codec_name=h264|width=960|height=720|duration=13.743333|nb_read_frames=440
+== results/results-windows/analog-ntsc-2026-12-31-200329.mp4
+stream|codec_name=h264|width=720|height=484|duration=13.496830|nb_read_frames=809
+== results/results-windows/hdzero-1080-2026-12-31-200510.mp4
+stream|codec_name=h264|width=1440|height=1080|duration=9.893227|nb_read_frames=593
+== results/results-windows/hdzero-720-2026-12-31-200431.mp4
+stream|codec_name=h264|width=960|height=720|duration=13.730397|nb_read_frames=823

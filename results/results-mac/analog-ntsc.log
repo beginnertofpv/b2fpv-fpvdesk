@@ -1,0 +1,65 @@
+20:08:21 I fpvDESK 0.7.0 starting
+20:08:24 I radio: opening adapter (bus scan)
+20:08:25 I radio: SIM (recording), USB 3, fastest continuous rate 40.0 MS/s
+20:08:25 I radio: dsp thread 33684 nice -10: ok
+20:08:25 I radio: usb stream thread 33685 nice -10: ok
+20:08:25 I radio: watch 5917.000 MHz at 40 MS/s
+20:08:25 I radio: hardware centre 5910 MHz (pilot +7.0 MHz beside it)
+20:08:26 I video: the front end in 32-bit floats
+20:08:26 I radio: video antennas A + B combined
+20:08:26 I radio: antenna B taken as 0 samples (0 ns) ahead of A, none until measured
+20:08:26 I radio: demod thread 33792 nice -10: ok
+20:08:26 I radio: decode thread 33793 nice -10: ok
+20:08:26 I video: acquired, sync low end, tip -4.03 blank -1.71 MHz, line 63.556 us -> NTSC, score 1.00
+20:08:26 I screen: kept awake while there is a picture
+20:08:27 I radio: antenna B taken as 0 samples (0 ns) ahead of A, measured
+20:08:30 I status: watch 5917.0 MHz, gain 30 dB, stream 1404 counts, dropped stream 0 usb 0, stale 0, restarts 0, unwedged 0, holed 0, gain retries 0, blocks up to 3771.0 ms late (2 waits over 4 ms), cores put back 0, torn frames hidden 0, cpu dsp 6% demod 3% decode 8%, dropped demod 0 decode 0, NTSC colour lock 0.96 fps 9, acq 1 lost 0 rephase 0, lines lost on the way 0, level jumps 0, fields coasted 0 put right 0, holds 0, sync snr 170.8, levels 0.05..1.01 (camera 0.07..1.01), channel filter 0 MHz
+20:08:34 I video: re-phased the line grid by -15.26 us at line 166 of the field, after 5 lines without an hsync
+20:08:35 I status: watch 5917.0 MHz, gain 30 dB, stream 1405 counts, dropped stream 0 usb 0, stale 0, restarts 0, unwedged 0, holed 0, gain retries 0, blocks up to 7525.1 ms late (0 waits over 4 ms), cores put back 0, torn frames hidden 0, cpu dsp 24% demod 10% decode 30%, dropped demod 0 decode 0, NTSC colour lock 0.96 fps 35, acq 1 lost 0 rephase 1, lines lost on the way 0, level jumps 0, fields coasted 0 put right 0, holds 0, sync snr 171.0, levels 0.06..1.01 (camera 0.06..1.01), channel filter 0 MHz
+20:08:35 I video: re-phased the line grid by -15.26 us at line 166 of the field, after 5 lines without an hsync
+20:08:36 I video: re-phased the line grid by -15.26 us at line 166 of the field, after 5 lines without an hsync
+20:08:37 I video: re-phased the line grid by -15.26 us at line 166 of the field, after 5 lines without an hsync
+20:08:38 I video: re-phased the line grid by -15.26 us at line 166 of the field, after 5 lines without an hsync
+20:08:39 I video: re-phased the line grid by +7.48 us at line 95 of the field, after 9 lines without an hsync
+20:08:39 I video: re-phased the line grid by -15.28 us at line 226 of the field, after 15 lines without an hsync
+20:08:40 I status: watch 5917.0 MHz, gain 30 dB, stream 1404 counts, dropped stream 0 usb 1217, stale 0, restarts 0, unwedged 0, holed 0, gain retries 0, blocks up to 7720.4 ms late (0 waits over 4 ms), cores put back 0, torn frames hidden 2, cpu dsp 34% demod 17% decode 76%, dropped demod 0 decode 2783, NTSC colour lock 0.97 fps 60, acq 1 lost 0 rephase 7, lines lost on the way 10964, level jumps 0, fields coasted 41 put right 2, holds 0, sync snr 166.8, levels 0.06..1.01 (camera 0.06..1.01), channel filter 0 MHz
+20:08:40 I video: re-phased the line grid by -15.26 us at line 166 of the field, after 5 lines without an hsync
+20:08:41 W this computer is falling behind: doing less (step 1 of 3)
+20:08:41 I video: re-phased the line grid by -15.26 us at line 166 of the field, after 5 lines without an hsync
+20:08:42 I script: rec
+20:08:42 I video: re-phased the line grid by -15.26 us at line 166 of the field, after 5 lines without an hsync
+20:08:43 I record: started /Users/runner/Movies/fpvDESK/fpvDESK-2026-12-31-200842.mp4 (720 x 484)
+20:08:43 I video: re-phased the line grid by -15.26 us at line 166 of the field, after 5 lines without an hsync
+20:08:44 I video: re-phased the line grid by -15.26 us at line 166 of the field, after 5 lines without an hsync
+20:08:45 I status: watch 5917.0 MHz, gain 30 dB, stream 1405 counts, dropped stream 0 usb 1217, stale 0, restarts 0, unwedged 0, holed 0, gain retries 0, blocks up to 7577.6 ms late (0 waits over 4 ms), cores put back 0, torn frames hidden 2, cpu dsp 43% demod 22% decode 63%, dropped demod 0 decode 2967, NTSC colour lock 0.96 fps 59, acq 1 lost 0 rephase 12, lines lost on the way 11611, level jumps 0, fields coasted 43 put right 2, holds 0, sync snr 166.8, levels 0.06..1.01 (camera 0.06..1.01), channel filter 0 MHz
+20:08:45 I video: re-phased the line grid by -15.26 us at line 166 of the field, after 5 lines without an hsync
+20:08:46 I video: re-phased the line grid by -15.29 us at line 189 of the field, after 11 lines without an hsync
+20:08:47 I video: re-phased the line grid by -15.26 us at line 166 of the field, after 5 lines without an hsync
+20:08:48 W this computer is falling behind: doing less (step 2 of 3)
+20:08:48 I radio: video antennas A only
+20:08:48 I video: re-phased the line grid by -15.26 us at line 166 of the field, after 5 lines without an hsync
+20:08:49 I video: re-phased the line grid by -15.26 us at line 166 of the field, after 5 lines without an hsync
+20:08:50 I status: watch 5917.0 MHz, gain 30 dB, stream 1404 counts, dropped stream 0 usb 3822, stale 0, restarts 0, unwedged 0, holed 0, gain retries 0, blocks up to 7707.0 ms late (0 waits over 4 ms), cores put back 0, torn frames hidden 2, cpu dsp 52% demod 51% decode 99%, dropped demod 0 decode 4928, NTSC colour lock 0.97 fps 57, acq 1 lost 0 rephase 17, lines lost on the way 25653, level jumps 0, fields coasted 96 put right 2, holds 0, sync snr 168.1, levels 0.06..1.01 (camera 0.06..1.01), channel filter 0 MHz
+20:08:50 I video: re-phased the line grid by -15.30 us at line 42 of the field, after 5 lines without an hsync
+20:08:51 I video: re-phased the line grid by -15.26 us at line 166 of the field, after 5 lines without an hsync
+20:08:52 I video: re-phased the line grid by -15.26 us at line 166 of the field, after 5 lines without an hsync
+20:08:53 I video: re-phased the line grid by -15.26 us at line 166 of the field, after 5 lines without an hsync
+20:08:54 I video: re-phased the line grid by -15.26 us at line 166 of the field, after 5 lines without an hsync
+20:08:55 I status: watch 5917.0 MHz, gain 30 dB, stream 1404 counts, dropped stream 0 usb 3822, stale 0, restarts 0, unwedged 0, holed 0, gain retries 0, blocks up to 7533.6 ms late (0 waits over 4 ms), cores put back 0, torn frames hidden 2, cpu dsp 14% demod 33% decode 53%, dropped demod 1889 decode 8102, NTSC colour lock 0.96 fps 60, acq 1 lost 0 rephase 22, lines lost on the way 43742, level jumps 0, fields coasted 156 put right 6, holds 0, sync snr 166.1, levels 0.06..1.01 (camera 0.06..1.01), channel filter 0 MHz
+20:08:55 I video: re-phased the line grid by -15.26 us at line 166 of the field, after 5 lines without an hsync
+20:08:56 I script: rec
+20:08:56 I record: stopped, 661 pictures in /Users/runner/Movies/fpvDESK/fpvDESK-2026-12-31-200842.mp4
+20:08:56 I video: re-phased the line grid by -15.26 us at line 166 of the field, after 5 lines without an hsync
+20:08:57 I video: re-phased the line grid by -15.26 us at line 166 of the field, after 5 lines without an hsync
+20:08:58 I script: snap
+20:08:58 I screenshot: /Users/runner/Movies/fpvDESK/fpvDESK-2026-12-31-200858.png
+20:08:58 I video: re-phased the line grid by -15.26 us at line 166 of the field, after 5 lines without an hsync
+20:08:59 I video: re-phased the line grid by -15.26 us at line 166 of the field, after 5 lines without an hsync
+20:09:00 I script: shot=out/analog-ntsc.ppm
+20:09:00 I status: watch 5917.0 MHz, gain 30 dB, stream 1404 counts, dropped stream 0 usb 3822, stale 0, restarts 0, unwedged 0, holed 0, gain retries 0, blocks up to 7539.1 ms late (0 waits over 4 ms), cores put back 0, torn frames hidden 2, cpu dsp 9% demod 20% decode 37%, dropped demod 1889 decode 8102, NTSC colour lock 0.96 fps 60, acq 1 lost 0 rephase 27, lines lost on the way 43742, level jumps 0, fields coasted 156 put right 6, holds 0, sync snr 166.1, levels 0.06..1.01 (camera 0.06..1.01), channel filter 0 MHz
+20:09:00 I video: re-phased the line grid by -15.26 us at line 166 of the field, after 5 lines without an hsync
+20:09:01 I video: re-phased the line grid by -15.26 us at line 166 of the field, after 5 lines without an hsync
+20:09:02 I script: quit
+20:09:02 I screen: may sleep again
+20:09:02 I radio: closed
+20:09:02 I fpvDESK closed

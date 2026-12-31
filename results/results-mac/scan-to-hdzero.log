@@ -1,0 +1,66 @@
+20:10:39 I fpvDESK 0.7.0 starting
+20:10:40 I radio: opening adapter (bus scan)
+20:10:40 I radio: SIM (recording), USB 3, fastest continuous rate 40.0 MS/s
+20:10:40 I radio: dsp thread 40360 nice -10: ok
+20:10:40 I radio: usb stream thread 40361 nice -10: ok
+20:10:40 I radio: watch 5880.000 MHz at 40 MS/s
+20:10:40 I radio: hardware centre 5875 MHz (pilot +5.0 MHz beside it)
+20:10:41 I video: the front end in 32-bit floats
+20:10:41 I radio: demod thread 40367 nice -10: ok
+20:10:41 I radio: video antennas A + B combined
+20:10:41 I radio: decode thread 40368 nice -10: ok
+20:10:41 I radio: antenna B taken as 0 samples (0 ns) ahead of A, none until measured
+20:10:45 I script: scan
+20:10:45 I radio: scan, 30 steps
+20:10:48 I scan: 5770.0 MHz step: extra step at 5729.2 MHz, for a signal at 0.0..5741.2 MHz (0: an end no step saw), 30.0 dB
+20:10:48 I video: the front end in 32-bit floats
+20:10:48 I scan: 5770.0 MHz hump -1.20 MHz (23.7 MHz wide, 26.0 dB) -> no video NTSC lock 0.00
+20:10:50 I scan: 5810.0 MHz step: extra step at 5809.1 MHz, for a signal at 5797.1..0.0 MHz (0: an end no step saw), 29.6 dB
+20:10:58 I scan: HDZero, 7 of 20 channels to try
+20:10:59 I scan: HDZero F2 5760 MHz (carrier +0.00 MHz of the centre) -> no lock evm 0.0 dB
+20:10:59 I scan: HDZero R4 5769 MHz (carrier -1.00 MHz of the centre) -> HDZERO evm -27.2 dB
+20:11:00 I scan: HDZero F4 5800 MHz (carrier +0.00 MHz of the centre) -> no lock evm 0.0 dB
+20:11:00 I scan: HDZero R5 5806 MHz (carrier +1.00 MHz of the centre) -> no lock evm 0.0 dB
+20:11:01 I scan: HDZero R6 5843 MHz (carrier -2.00 MHz of the centre) -> no lock evm 0.0 dB
+20:11:01 I scan: HDZero R7 5880 MHz (carrier +0.00 MHz of the centre) -> no lock evm 0.0 dB
+20:11:02 I scan: HDZero R8 5917 MHz (carrier +2.00 MHz of the centre) -> no lock evm 0.0 dB
+20:11:02 I scan: done, 1 pilot(s), 2 extra step(s), 7 place(s) tried by themselves, watching HDZero
+20:11:02 I radio: watch 5769.000 MHz, HDZero
+20:11:02 I radio: HDZero, carrier at -1.000 MHz of the centre 5770.0 MHz, two antennas, combined
+20:11:02 I radio: hdz antenna b thread 41321 nice -10: ok
+20:11:02 I radio: HDZero's samples in 32-bit floats
+20:11:02 I radio: hdz front end thread 41322 nice -10: ok
+20:11:02 I radio: hdz decode thread 41324 nice -10: ok
+20:11:02 I radio: hdz equalizer thread 41323 nice -10: ok
+20:11:02 I radio: hdz decode helper thread 41325 nice -10: ok
+20:11:02 I screen: kept awake while there is a picture
+20:11:06 I status: HDZero 5769.0 MHz, gain 12 dB, load resample 9%, dropped usb 0 stream 0, stale 0, restarts 0, unwedged 0, holed 0, gain retries 0, blocks up to 3329.7 ms late (42 waits over 4 ms), cores put back 0, antennas 2, level 150 (a 150 b 75), load b 6% front end 6% equalize 5% decode 4%, dropped front end 0 equalize 0 decode 0, re-pins 0, locked 720p60 4:3 carrier -1000000 Hz clock -0.0 ppm evm -27.5 dB, frames 37 dropped 1, fps 10, blocks 832800 received badly 732, link packets 190 bad 0
+20:11:11 I status: HDZero 5769.0 MHz, gain 12 dB, load resample 43%, dropped usb 0 stream 0, stale 0, restarts 0, unwedged 0, holed 0, gain retries 0, blocks up to 5002.1 ms late (0 waits over 4 ms), cores put back 0, antennas 2, level 150 (a 150 b 75), load b 39% front end 49% equalize 35% decode 30%, dropped front end 0 equalize 0 decode 0, re-pins 0, locked 720p60 4:3 carrier -1000000 Hz clock 0.0 ppm evm -24.7 dB, frames 228 dropped 8, fps 56, blocks 5020800 received badly 4653, link packets 1152 bad 0
+20:11:16 W stall: HDZero front end: 38.8 ms since the block before, queue 47 of 256, busy 288 of the last 690 ms, dropped 0
+20:11:16 I status: HDZero 5769.0 MHz, gain 12 dB, load resample 57%, dropped usb 0 stream 0, stale 0, restarts 0, unwedged 0, holed 0, gain retries 0, blocks up to 5014.3 ms late (0 waits over 4 ms), cores put back 0, antennas 2, level 150 (a 150 b 75), load b 35% front end 42% equalize 32% decode 29%, dropped front end 0 equalize 0 decode 0, re-pins 0, locked 720p60 4:3 carrier -1000000 Hz clock 0.0 ppm evm -24.7 dB, frames 513 dropped 18, fps 57, blocks 11296800 received badly 10507, link packets 2592 bad 0
+20:11:17 W stall: HDZero front end: 25.8 ms since the block before, queue 1 of 256, busy 414 of the last 943 ms, dropped 0
+20:11:20 I script: shot=out/scan.ppm
+20:11:21 I script: tab=spectrum
+20:11:21 I radio: sweep 5635..5955 MHz, 11 steps a pass
+20:11:23 I digital: hdzero at 5769.0 MHz, 24.0 MHz wide, 28.4 dB
+20:11:26 I screen: may sleep again
+20:11:30 I script: shot=out/spectrum.ppm
+20:11:31 I script: tab=channel
+20:11:31 I radio: watch 5769.000 MHz, HDZero
+20:11:31 I radio: HDZero, carrier at -1.000 MHz of the centre 5770.0 MHz, two antennas, combined
+20:11:31 I radio: hdz antenna b thread 42387 nice -10: ok
+20:11:31 I radio: hdz equalizer thread 42389 nice -10: ok
+20:11:31 I radio: HDZero's samples in 32-bit floats
+20:11:31 I radio: hdz decode thread 42390 nice -10: ok
+20:11:31 I radio: hdz front end thread 42388 nice -10: ok
+20:11:31 I radio: hdz decode helper thread 42391 nice -10: ok
+20:11:31 I screen: kept awake while there is a picture
+20:11:32 I status: HDZero 5769.0 MHz, gain 12 dB, load resample 8%, dropped usb 0 stream 0, stale 0, restarts 0, unwedged 0, holed 0, gain retries 0, blocks up to 5017.2 ms late (26 waits over 4 ms), cores put back 0, antennas 2, level 150 (a 150 b 75), load b 0% front end 0% equalize 0% decode 0%, dropped front end 0 equalize 0 decode 0, re-pins 0, locked 720p60 carrier -1000000 Hz clock -0.0 ppm evm -27.4 dB, frames 7 dropped 0, fps 0, blocks 170400 received badly 144, link packets 36 bad 0
+20:11:35 W stall: HDZero front end: 122.8 ms since the block before, queue 0 of 256, busy 18 of the last 582 ms, dropped 0
+20:11:36 W stall: HDZero front end: 106.4 ms since the block before, queue 0 of 256, busy 43 of the last 960 ms, dropped 0
+20:11:37 I status: HDZero 5769.0 MHz, gain 12 dB, load resample 4%, dropped usb 0 stream 0, stale 0, restarts 0, unwedged 0, holed 0, gain retries 0, blocks up to 5125.4 ms late (0 waits over 4 ms), cores put back 0, antennas 2, level 150 (a 150 b 75), load b 3% front end 5% equalize 4% decode 3%, dropped front end 0 equalize 0 decode 0, re-pins 0, locked 720p60 4:3 carrier -1000000 Hz clock -0.0 ppm evm -27.4 dB, frames 39 dropped 1, fps 6, blocks 880800 received badly 802, link packets 199 bad 0
+20:11:38 I script: shot=out/back.ppm
+20:11:40 I script: quit
+20:11:40 I screen: may sleep again
+20:11:40 I radio: closed
+20:11:40 I fpvDESK closed

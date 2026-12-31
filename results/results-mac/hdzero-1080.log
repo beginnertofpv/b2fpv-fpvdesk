@@ -1,0 +1,127 @@
+20:10:06 I fpvDESK 0.7.0 starting
+20:10:06 I radio: opening adapter (bus scan)
+20:10:07 I radio: SIM (recording), USB 3, fastest continuous rate 40.0 MS/s
+20:10:07 I radio: dsp thread 38612 nice -10: ok
+20:10:07 I radio: usb stream thread 38613 nice -10: ok
+20:10:07 I radio: watch 5769.000 MHz, HDZero
+20:10:07 I radio: HDZero, carrier at -1.000 MHz of the centre 5770.0 MHz, two antennas, combined
+20:10:07 I radio: HDZero's samples in 32-bit floats
+20:10:07 I radio: hdz antenna b thread 38614 nice -10: ok
+20:10:07 I radio: hdz front end thread 38615 nice -10: ok
+20:10:07 I radio: hdz equalizer thread 38616 nice -10: ok
+20:10:07 I radio: hdz decode thread 38617 nice -10: ok
+20:10:07 I radio: hdz decode helper thread 38618 nice -10: ok
+20:10:07 W radio: stream restarted (gen 2, ), decoder keeps going
+20:10:07 W stall: HDZero front end: 151.0 ms since the block before, queue 0 of 256, busy 4 of the last 151 ms, dropped 0
+20:10:07 I screen: kept awake while there is a picture
+20:10:12 I status: HDZero 5769.0 MHz, gain 12 dB, load resample 9%, dropped usb 0 stream 0, stale 0, restarts 0, unwedged 0, holed 0, gain retries 0, blocks up to 3981.7 ms late (2 waits over 4 ms), cores put back 0, antennas 2, level 151 (a 151 b 75), load b 7% front end 8% equalize 6% decode 6%, dropped front end 0 equalize 0 decode 0, re-pins 0, locked 1080p30 16:9 carrier -1000000 Hz clock 0.0 ppm evm -27.4 dB, frames 24 dropped 0, fps 6, blocks 1202400 received badly 1354, link packets 251 bad 0
+20:10:13 W stall: HDZero front end: 13.0 ms since the block before, queue 157 of 256, busy 440 of the last 896 ms, dropped 0
+20:10:15 W stall: HDZero front end: 33.2 ms since the block before, queue 25 of 256, busy 467 of the last 981 ms, dropped 208
+20:10:17 I status: HDZero 5769.0 MHz, gain 12 dB, load resample 44%, dropped usb 0 stream 0, stale 0, restarts 0, unwedged 0, holed 0, gain retries 0, blocks up to 4679.4 ms late (0 waits over 4 ms), cores put back 0, antennas 2, level 151 (a 151 b 75), load b 38% front end 51% equalize 34% decode 33%, dropped front end 208 equalize 0 decode 0, re-pins 0, locked 1080p30 16:9 carrier -1000000 Hz clock 0.0 ppm evm -27.4 dB, frames 141 dropped 7, fps 28, blocks 7115400 received badly 11880, link packets 1487 bad 0
+20:10:22 I status: HDZero 5769.0 MHz, gain 12 dB, load resample 46%, dropped usb 0 stream 0, stale 0, restarts 0, unwedged 0, holed 0, gain retries 0, blocks up to 4670.8 ms late (0 waits over 4 ms), cores put back 0, antennas 2, level 151 (a 151 b 75), load b 35% front end 42% equalize 31% decode 31%, dropped front end 208 equalize 0 decode 0, re-pins 0, locked 1080p30 16:9 carrier -1000000 Hz clock -0.0 ppm evm -27.4 dB, frames 281 dropped 12, fps 28, blocks 14157000 received badly 19954, link packets 2952 bad 0
+20:10:24 W stall: HDZero front end: 21.4 ms since the block before, queue 5 of 256, busy 69 of the last 184 ms, dropped 208
+20:10:24 I script: rec
+20:10:24 I record: started /Users/runner/Movies/fpvDESK/fpvDESK-2026-12-31-201024.mp4 (1440 x 1080)
+20:10:25 W stall: HDZero front end: 27.4 ms since the block before, queue 25 of 256, busy 80 of the last 143 ms, dropped 208
+20:10:25 W stall: HDZero front end: 32.0 ms since the block before, queue 16 of 256, busy 243 of the last 333 ms, dropped 208
+20:10:25 W stall: HDZero front end: 30.8 ms since the block before, queue 10 of 256, busy 291 of the last 385 ms, dropped 208
+20:10:25 W stall: HDZero front end: 40.4 ms since the block before, queue 11 of 256, busy 302 of the last 441 ms, dropped 208
+20:10:25 W stall: HDZero front end: 0.9 ms since the block before, queue 134 of 256, busy 383 of the last 526 ms, dropped 208
+20:10:25 W stall: HDZero front end: 26.0 ms since the block before, queue 40 of 256, busy 430 of the last 574 ms, dropped 208
+20:10:25 W stall: HDZero front end: 29.7 ms since the block before, queue 97 of 256, busy 482 of the last 625 ms, dropped 208
+20:10:25 W stall: HDZero front end: 6.9 ms since the block before, queue 173 of 256, busy 492 of the last 636 ms, dropped 208
+20:10:25 W stall: HDZero front end: 21.8 ms since the block before, queue 255 of 256, busy 564 of the last 707 ms, dropped 545
+20:10:25 W stall: HDZero front end: 23.7 ms since the block before, queue 0 of 256, busy 630 of the last 807 ms, dropped 721
+20:10:25 W stall: HDZero front end: 22.4 ms since the block before, queue 12 of 256, busy 646 of the last 863 ms, dropped 721
+20:10:26 W stall: HDZero front end: 21.9 ms since the block before, queue 1 of 256, busy 703 of the last 951 ms, dropped 721
+20:10:26 W stall: HDZero front end: 23.8 ms since the block before, queue 43 of 256, busy 0 of the last 0 ms, dropped 721
+20:10:26 W stall: HDZero front end: 22.2 ms since the block before, queue 9 of 256, busy 41 of the last 54 ms, dropped 721
+20:10:26 W stall: HDZero front end: 23.1 ms since the block before, queue 20 of 256, busy 100 of the last 151 ms, dropped 721
+20:10:26 W stall: HDZero front end: 22.7 ms since the block before, queue 6 of 256, busy 170 of the last 243 ms, dropped 721
+20:10:26 W stall: HDZero front end: 23.0 ms since the block before, queue 31 of 256, busy 216 of the last 342 ms, dropped 721
+20:10:26 W stall: HDZero front end: 22.4 ms since the block before, queue 68 of 256, busy 338 of the last 528 ms, dropped 721
+20:10:26 I radio: hdz 259 lost banks stood in for
+20:10:26 W stall: HDZero front end: 34.2 ms since the block before, queue 34 of 256, busy 430 of the last 693 ms, dropped 721
+20:10:26 W stall: HDZero front end: 38.1 ms since the block before, queue 77 of 256, busy 532 of the last 797 ms, dropped 721
+20:10:26 W stall: HDZero front end: 4.5 ms since the block before, queue 144 of 256, busy 542 of the last 807 ms, dropped 721
+20:10:27 W stall: HDZero front end: 30.2 ms since the block before, queue 134 of 256, busy 681 of the last 947 ms, dropped 752
+20:10:27 I status: HDZero 5769.0 MHz, gain 12 dB, load resample 77%, dropped usb 1995 stream 0, stale 0, restarts 0, unwedged 0, holed 0, gain retries 0, blocks up to 4692.6 ms late (0 waits over 4 ms), cores put back 0, antennas 2, level 151 (a 151 b 75), load b 36% front end 74% equalize 40% decode 29%, dropped front end 752 equalize 0 decode 0, re-pins 0, locked 1080p30 16:9 carrier -1000000 Hz clock 0.0 ppm evm -27.4 dB, frames 389 dropped 29, fps 15, blocks 19733400 received badly 26394, link packets 4149 bad 2
+20:10:27 W stall: HDZero front end: 27.7 ms since the block before, queue 186 of 256, busy 0 of the last 0 ms, dropped 752
+20:10:27 W stall: HDZero front end: 27.1 ms since the block before, queue 63 of 256, busy 89 of the last 100 ms, dropped 797
+20:10:27 W stall: HDZero front end: 22.2 ms since the block before, queue 43 of 256, busy 154 of the last 166 ms, dropped 797
+20:10:27 W stall: HDZero front end: 21.4 ms since the block before, queue 92 of 256, busy 193 of the last 205 ms, dropped 797
+20:10:27 W stall: HDZero front end: 24.8 ms since the block before, queue 69 of 256, busy 259 of the last 280 ms, dropped 797
+20:10:27 W stall: HDZero front end: 9.6 ms since the block before, queue 136 of 256, busy 281 of the last 302 ms, dropped 797
+20:10:27 W stall: HDZero front end: 56.6 ms since the block before, queue 218 of 256, busy 521 of the last 590 ms, dropped 851
+20:10:27 I radio: hdz 513 lost banks stood in for
+20:10:27 W stall: HDZero front end: 24.0 ms since the block before, queue 28 of 256, busy 646 of the last 765 ms, dropped 886
+20:10:27 W stall: HDZero front end: 0.1 ms since the block before, queue 128 of 256, busy 657 of the last 776 ms, dropped 886
+20:10:28 W stall: HDZero front end: 20.2 ms since the block before, queue 15 of 256, busy 839 of the last 962 ms, dropped 956
+20:10:28 W stall: HDZero front end: 21.4 ms since the block before, queue 39 of 256, busy 848 of the last 997 ms, dropped 956
+20:10:28 W stall: HDZero front end: 20.4 ms since the block before, queue 1 of 256, busy 215 of the last 368 ms, dropped 956
+20:10:28 W stall: HDZero front end: 22.3 ms since the block before, queue 71 of 256, busy 364 of the last 589 ms, dropped 956
+20:10:28 W stall: HDZero front end: 20.4 ms since the block before, queue 38 of 256, busy 406 of the last 632 ms, dropped 956
+20:10:28 W stall: HDZero front end: 21.0 ms since the block before, queue 5 of 256, busy 472 of the last 750 ms, dropped 956
+20:10:29 W stall: HDZero front end: 20.7 ms since the block before, queue 3 of 256, busy 594 of the last 966 ms, dropped 956
+20:10:29 W stall: HDZero front end: 20.5 ms since the block before, queue 30 of 256, busy 6 of the last 33 ms, dropped 956
+20:10:29 W stall: HDZero front end: 22.7 ms since the block before, queue 7 of 256, busy 102 of the last 261 ms, dropped 956
+20:10:29 W stall: HDZero front end: 21.3 ms since the block before, queue 39 of 256, busy 163 of the last 377 ms, dropped 956
+20:10:29 W stall: HDZero front end: 21.1 ms since the block before, queue 19 of 256, busy 222 of the last 461 ms, dropped 956
+20:10:29 W stall: HDZero front end: 20.3 ms since the block before, queue 8 of 256, busy 300 of the last 589 ms, dropped 956
+20:10:29 W stall: HDZero front end: 21.8 ms since the block before, queue 114 of 256, busy 513 of the last 828 ms, dropped 956
+20:10:29 W stall: HDZero front end: 0.1 ms since the block before, queue 128 of 256, busy 529 of the last 846 ms, dropped 956
+20:10:30 W this computer is falling behind: doing less (step 2 of 3)
+20:10:30 I radio: HDZero, carrier at -1.000 MHz of the centre 5770.0 MHz, one antenna
+20:10:30 I radio: hdz front end thread 39610 nice -10: ok
+20:10:30 I radio: HDZero's samples in 32-bit floats
+20:10:30 I radio: hdz decode thread 39612 nice -10: ok
+20:10:30 I radio: hdz equalizer thread 39611 nice -10: ok
+20:10:30 I radio: hdz decode helper thread 39613 nice -10: ok
+20:10:30 W stall: HDZero front end: 22.9 ms since the block before, queue 14 of 256, busy 98 of the last 333 ms, dropped 0
+20:10:30 W stall: HDZero front end: 39.1 ms since the block before, queue 9 of 256, busy 128 of the last 454 ms, dropped 0
+20:10:30 W stall: HDZero front end: 22.7 ms since the block before, queue 1 of 256, busy 137 of the last 493 ms, dropped 0
+20:10:30 W stall: HDZero front end: 32.3 ms since the block before, queue 3 of 256, busy 151 of the last 555 ms, dropped 0
+20:10:30 W stall: HDZero front end: 25.1 ms since the block before, queue 15 of 256, busy 165 of the last 603 ms, dropped 0
+20:10:30 W stall: HDZero front end: 24.3 ms since the block before, queue 1 of 256, busy 192 of the last 698 ms, dropped 0
+20:10:31 W stall: HDZero front end: 20.6 ms since the block before, queue 0 of 256, busy 36 of the last 100 ms, dropped 0
+20:10:31 W stall: HDZero front end: 20.1 ms since the block before, queue 3 of 256, busy 112 of the last 255 ms, dropped 0
+20:10:31 I radio: hdz 256 lost banks stood in for
+20:10:31 W stall: HDZero front end: 23.6 ms since the block before, queue 7 of 256, busy 269 of the last 697 ms, dropped 0
+20:10:32 I status: HDZero 5769.0 MHz, gain 12 dB, load resample 60%, dropped usb 6711 stream 0, stale 0, restarts 0, unwedged 0, holed 0, gain retries 0, blocks up to 4705.7 ms late (0 waits over 4 ms), cores put back 0, antennas 1, level 150 (a 150 b 0), load b 0% front end 31% equalize 30% decode 29%, dropped front end 0 equalize 0 decode 0, re-pins 0, locked 1080p30 16:9 carrier -1000001 Hz clock 0.0 ppm evm -27.3 dB, frames 23 dropped 16, fps 12, blocks 1362600 received badly 84387, link packets 297 bad 1
+20:10:32 W stall: HDZero front end: 20.7 ms since the block before, queue 0 of 256, busy 378 of the last 1006 ms, dropped 0
+20:10:32 W stall: HDZero front end: 23.2 ms since the block before, queue 15 of 256, busy 22 of the last 94 ms, dropped 0
+20:10:32 W stall: HDZero front end: 35.3 ms since the block before, queue 8 of 256, busy 43 of the last 201 ms, dropped 0
+20:10:32 W stall: HDZero front end: 23.7 ms since the block before, queue 2 of 256, busy 64 of the last 292 ms, dropped 0
+20:10:32 W stall: HDZero front end: 32.9 ms since the block before, queue 0 of 256, busy 130 of the last 497 ms, dropped 0
+20:10:32 W stall: HDZero front end: 20.8 ms since the block before, queue 18 of 256, busy 207 of the last 645 ms, dropped 0
+20:10:33 W stall: HDZero front end: 73.2 ms since the block before, queue 2 of 256, busy 317 of the last 910 ms, dropped 0
+20:10:33 W stall: HDZero front end: 34.3 ms since the block before, queue 0 of 256, busy 319 of the last 945 ms, dropped 0
+20:10:33 I radio: hdz 517 lost banks stood in for
+20:10:33 W stall: HDZero front end: 20.7 ms since the block before, queue 1 of 256, busy 26 of the last 36 ms, dropped 0
+20:10:33 W stall: HDZero front end: 22.0 ms since the block before, queue 7 of 256, busy 54 of the last 72 ms, dropped 0
+20:10:33 W stall: HDZero front end: 42.7 ms since the block before, queue 4 of 256, busy 67 of the last 138 ms, dropped 0
+20:10:33 W stall: HDZero front end: 24.7 ms since the block before, queue 15 of 256, busy 97 of the last 185 ms, dropped 0
+20:10:33 W stall: HDZero front end: 24.6 ms since the block before, queue 2 of 256, busy 141 of the last 255 ms, dropped 0
+20:10:33 W stall: HDZero front end: 31.4 ms since the block before, queue 0 of 256, busy 200 of the last 384 ms, dropped 0
+20:10:33 W stall: HDZero front end: 51.3 ms since the block before, queue 2 of 256, busy 223 of the last 482 ms, dropped 0
+20:10:33 W stall: HDZero front end: 21.3 ms since the block before, queue 8 of 256, busy 240 of the last 545 ms, dropped 0
+20:10:33 W stall: HDZero front end: 27.6 ms since the block before, queue 2 of 256, busy 299 of the last 673 ms, dropped 0
+20:10:33 W stall: HDZero front end: 40.7 ms since the block before, queue 6 of 256, busy 300 of the last 717 ms, dropped 0
+20:10:34 W stall: HDZero front end: 28.8 ms since the block before, queue 12 of 256, busy 346 of the last 796 ms, dropped 0
+20:10:34 W stall: HDZero front end: 25.9 ms since the block before, queue 0 of 256, busy 412 of the last 995 ms, dropped 0
+20:10:34 W stall: HDZero front end: 24.5 ms since the block before, queue 0 of 256, busy 56 of the last 188 ms, dropped 0
+20:10:34 W stall: HDZero front end: 24.7 ms since the block before, queue 6 of 256, busy 72 of the last 263 ms, dropped 0
+20:10:34 W stall: HDZero front end: 27.0 ms since the block before, queue 3 of 256, busy 157 of the last 412 ms, dropped 0
+20:10:34 I script: rec
+20:10:34 W stall: HDZero front end: 20.6 ms since the block before, queue 1 of 256, busy 181 of the last 497 ms, dropped 0
+20:10:34 I radio: hdz 771 lost banks stood in for
+20:10:34 W stall: HDZero front end: 20.9 ms since the block before, queue 0 of 256, busy 201 of the last 542 ms, dropped 0
+20:10:34 W stall: HDZero front end: 21.5 ms since the block before, queue 4 of 256, busy 249 of the last 612 ms, dropped 0
+20:10:34 W stall: HDZero front end: 23.6 ms since the block before, queue 1 of 256, busy 277 of the last 662 ms, dropped 0
+20:10:34 I record: stopped, 128 pictures in /Users/runner/Movies/fpvDESK/fpvDESK-2026-12-31-201024.mp4
+20:10:36 I script: shot=out/hdzero-1080.ppm
+20:10:37 I status: HDZero 5769.0 MHz, gain 12 dB, load resample 41%, dropped usb 10929 stream 0, stale 0, restarts 0, unwedged 0, holed 0, gain retries 0, blocks up to 4701.4 ms late (0 waits over 4 ms), cores put back 0, antennas 1, level 151 (a 151 b 0), load b 0% front end 26% equalize 25% decode 31%, dropped front end 0 equalize 0 decode 0, re-pins 0, locked 1080p30 16:9 carrier -1000000 Hz clock -0.0 ppm evm -27.3 dB, frames 115 dropped 45, fps 27, blocks 6460200 received badly 189077, link packets 1365 bad 6
+20:10:38 I script: quit
+20:10:38 I screen: may sleep again
+20:10:38 I radio: closed
+20:10:38 I fpvDESK closed

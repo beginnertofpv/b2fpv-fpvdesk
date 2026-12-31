@@ -1,0 +1,33 @@
+20:04:52 I fpvDESK 0.7.0 starting
+20:04:52 I window: drawing with direct3d
+20:04:52 I radio: opening adapter (bus scan)
+20:04:52 I radio: SIM (recording), USB 3, fastest continuous rate 40.0 MS/s
+20:04:52 I radio: dsp thread 7452 nice -10: ok
+20:04:52 I radio: usb stream thread 8052 nice -10: ok
+20:04:52 I radio: usb stream thread in the multimedia class Pro Audio: ok
+20:04:52 I radio: watch 5769.000 MHz, HDZero
+20:04:52 I radio: HDZero, carrier at -1.000 MHz of the centre 5770.0 MHz, two antennas, combined
+20:04:52 I radio: HDZero's samples in 32-bit floats
+20:04:52 I radio: hdz antenna b thread 8360 nice -10: ok
+20:04:52 I radio: hdz front end thread 6356 nice -10: ok
+20:04:52 I radio: hdz equalizer thread 3092 nice -10: ok
+20:04:52 I radio: hdz decode thread 4944 nice -10: ok
+20:04:52 I radio: hdz decode helper thread 8048 nice -10: ok
+20:04:52 W radio: stream restarted (gen 2, ), decoder keeps going
+20:04:52 W stall: HDZero front end: 148.7 ms since the block before, queue 0 of 256, busy 1 of the last 150 ms, dropped 0
+20:04:52 I screen: kept awake while there is a picture
+20:04:57 I status: HDZero 5769.0 MHz, gain 12 dB, load resample 72%, dropped usb 0 stream 0, stale 0, restarts 0, unwedged 0, holed 0, gain retries 0, blocks up to 1196.7 ms late (1 waits over 4 ms), cores put back 0, antennas 2, level 150 (a 150 b 75), load b 47% front end 40% equalize 45% decode 46%, dropped front end 0 equalize 0 decode 0, re-pins 0, locked 1080p30 16:9 carrier -1000001 Hz clock -0.0 ppm evm -27.4 dB, frames 102 dropped 3, fps 29, blocks 5119200 received badly 5786, link packets 1071 bad 0
+20:05:02 I status: HDZero 5769.0 MHz, gain 12 dB, load resample 71%, dropped usb 0 stream 0, stale 0, restarts 0, unwedged 0, holed 0, gain retries 0, blocks up to 1196.8 ms late (0 waits over 4 ms), cores put back 0, antennas 2, level 150 (a 150 b 75), load b 47% front end 41% equalize 42% decode 47%, dropped front end 0 equalize 0 decode 0, re-pins 0, locked 1080p30 16:9 carrier -1000000 Hz clock -0.0 ppm evm -27.5 dB, frames 242 dropped 8, fps 28, blocks 12157200 received badly 13781, link packets 2541 bad 0
+20:05:07 I status: HDZero 5769.0 MHz, gain 12 dB, load resample 71%, dropped usb 0 stream 0, stale 0, restarts 0, unwedged 0, holed 0, gain retries 0, blocks up to 1196.1 ms late (0 waits over 4 ms), cores put back 0, antennas 2, level 150 (a 150 b 75), load b 47% front end 40% equalize 44% decode 48%, dropped front end 0 equalize 0 decode 0, re-pins 0, locked 1080p30 16:9 carrier -1000000 Hz clock 0.0 ppm evm -27.4 dB, frames 382 dropped 13, fps 28, blocks 19198800 received badly 21795, link packets 4011 bad 0
+20:05:10 I script: rec
+20:05:10 I record: started C:\Users\runneradmin\Videos\fpvDESK\fpvDESK-2026-12-31-200510.mp4 (1440 x 1080)
+20:05:12 I status: HDZero 5769.0 MHz, gain 12 dB, load resample 65%, dropped usb 0 stream 0, stale 0, restarts 0, unwedged 0, holed 0, gain retries 0, blocks up to 1195.4 ms late (0 waits over 4 ms), cores put back 0, antennas 2, level 150 (a 150 b 75), load b 45% front end 39% equalize 43% decode 47%, dropped front end 0 equalize 0 decode 0, re-pins 0, locked 1080p30 16:9 carrier -1000000 Hz clock -0.0 ppm evm -27.4 dB, frames 522 dropped 18, fps 28, blocks 26236800 received badly 29793, link packets 5482 bad 0
+20:05:17 I status: HDZero 5769.0 MHz, gain 12 dB, load resample 65%, dropped usb 0 stream 0, stale 0, restarts 0, unwedged 0, holed 0, gain retries 0, blocks up to 1195.0 ms late (0 waits over 4 ms), cores put back 0, antennas 2, level 150 (a 150 b 75), load b 45% front end 39% equalize 42% decode 48%, dropped front end 0 equalize 0 decode 0, re-pins 0, locked 1080p30 16:9 carrier -1000000 Hz clock -0.0 ppm evm -27.4 dB, frames 662 dropped 23, fps 28, blocks 33274800 received badly 37817, link packets 6952 bad 0
+20:05:20 I script: rec
+20:05:20 I record: stopped, 279 pictures in C:\Users\runneradmin\Videos\fpvDESK\fpvDESK-2026-12-31-200510.mp4
+20:05:22 I script: shot=out/hdzero-1080.ppm
+20:05:22 I status: HDZero 5769.0 MHz, gain 12 dB, load resample 73%, dropped usb 0 stream 0, stale 0, restarts 0, unwedged 0, holed 0, gain retries 0, blocks up to 1194.4 ms late (0 waits over 4 ms), cores put back 0, antennas 2, level 150 (a 150 b 75), load b 46% front end 41% equalize 44% decode 46%, dropped front end 0 equalize 0 decode 0, re-pins 0, locked 1080p30 16:9 carrier -1000001 Hz clock -0.0 ppm evm -27.5 dB, frames 802 dropped 28, fps 28, blocks 40312800 received badly 45801, link packets 8422 bad 0
+20:05:24 I script: quit
+20:05:24 I screen: may sleep again
+20:05:24 I radio: closed
+20:05:24 I fpvDESK closed

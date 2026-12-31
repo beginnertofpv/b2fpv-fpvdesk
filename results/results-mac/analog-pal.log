@@ -1,0 +1,38 @@
+20:09:03 I fpvDESK 0.7.0 starting
+20:09:04 I radio: opening adapter (bus scan)
+20:09:04 I radio: SIM (recording), USB 3, fastest continuous rate 40.0 MS/s
+20:09:04 I radio: dsp thread 35562 nice -10: ok
+20:09:04 I radio: usb stream thread 35563 nice -10: ok
+20:09:04 I radio: watch 5806.000 MHz at 40 MS/s
+20:09:04 I radio: hardware centre 5800 MHz (pilot +6.0 MHz beside it)
+20:09:04 I video: the front end in 32-bit floats
+20:09:04 I radio: video antennas A + B combined
+20:09:04 I radio: decode thread 35607 nice -10: ok
+20:09:04 I radio: demod thread 35606 nice -10: ok
+20:09:04 I radio: antenna B taken as 0 samples (0 ns) ahead of A, none until measured
+20:09:04 I video: acquired, sync low end, tip -1.99 blank -0.79 MHz, line 64.000 us -> PAL, score 1.00
+20:09:05 I screen: kept awake while there is a picture
+20:09:05 I radio: antenna B taken as 0 samples (0 ns) ahead of A, measured
+20:09:09 I status: watch 5806.0 MHz, gain 30 dB, stream 1564 counts, dropped stream 0 usb 0, stale 0, restarts 0, unwedged 0, holed 0, gain retries 0, blocks up to 3820.4 ms late (2 waits over 4 ms), cores put back 0, torn frames hidden 0, cpu dsp 7% demod 11% decode 12%, dropped demod 0 decode 0, PAL colour lock 0.98 fps 10, acq 1 lost 0 rephase 0, lines lost on the way 0, level jumps 0, fields coasted 0 put right 0, holds 0, sync snr 20.6, levels 0.00..1.00 (camera 0.00..1.00), channel filter 7 MHz
+20:09:10 I video: re-phased the line grid by -12.80 us at line 19 of the field, after 5 lines without an hsync
+20:09:11 I video: re-phased the line grid by -12.80 us at line 19 of the field, after 5 lines without an hsync
+20:09:12 I video: re-phased the line grid by -12.80 us at line 19 of the field, after 5 lines without an hsync
+20:09:13 I video: re-phased the line grid by -12.80 us at line 19 of the field, after 5 lines without an hsync
+20:09:14 I status: watch 5806.0 MHz, gain 30 dB, stream 1557 counts, dropped stream 0 usb 0, stale 0, restarts 0, unwedged 0, holed 0, gain retries 0, blocks up to 4505.1 ms late (0 waits over 4 ms), cores put back 0, torn frames hidden 0, cpu dsp 26% demod 50% decode 52%, dropped demod 0 decode 0, PAL colour lock 0.99 fps 51, acq 1 lost 0 rephase 4, lines lost on the way 0, level jumps 0, fields coasted 0 put right 0, holds 0, sync snr 20.7, levels 0.00..1.00 (camera 0.00..1.00), channel filter 7 MHz
+20:09:15 I video: re-phased the line grid by -12.80 us at line 19 of the field, after 5 lines without an hsync
+20:09:16 I video: re-phased the line grid by -12.80 us at line 19 of the field, after 5 lines without an hsync
+20:09:17 I video: re-phased the line grid by -12.80 us at line 19 of the field, after 5 lines without an hsync
+20:09:18 I video: re-phased the line grid by -12.80 us at line 19 of the field, after 5 lines without an hsync
+20:09:19 I status: watch 5806.0 MHz, gain 30 dB, stream 1554 counts, dropped stream 0 usb 0, stale 0, restarts 0, unwedged 0, holed 0, gain retries 0, blocks up to 4513.7 ms late (0 waits over 4 ms), cores put back 0, torn frames hidden 0, cpu dsp 28% demod 51% decode 53%, dropped demod 0 decode 0, PAL colour lock 0.99 fps 51, acq 1 lost 0 rephase 8, lines lost on the way 0, level jumps 0, fields coasted 0 put right 0, holds 0, sync snr 20.6, levels 0.00..1.00 (camera 0.00..1.00), channel filter 7 MHz
+20:09:19 I video: re-phased the line grid by -12.80 us at line 19 of the field, after 5 lines without an hsync
+20:09:21 I video: re-phased the line grid by -12.80 us at line 19 of the field, after 5 lines without an hsync
+20:09:22 I video: re-phased the line grid by -12.80 us at line 19 of the field, after 5 lines without an hsync
+20:09:23 I video: re-phased the line grid by -12.80 us at line 19 of the field, after 5 lines without an hsync
+20:09:23 I script: shot=out/analog-pal.ppm
+20:09:24 I status: watch 5806.0 MHz, gain 30 dB, stream 1562 counts, dropped stream 0 usb 0, stale 0, restarts 0, unwedged 0, holed 0, gain retries 0, blocks up to 4505.9 ms late (0 waits over 4 ms), cores put back 0, torn frames hidden 0, cpu dsp 30% demod 54% decode 55%, dropped demod 0 decode 0, PAL colour lock 0.99 fps 50, acq 1 lost 0 rephase 12, lines lost on the way 0, level jumps 0, fields coasted 0 put right 0, holds 0, sync snr 20.6, levels 0.00..1.00 (camera 0.00..1.00), channel filter 7 MHz
+20:09:24 I video: re-phased the line grid by -12.80 us at line 19 of the field, after 5 lines without an hsync
+20:09:25 I script: quit
+20:09:25 I screen: may sleep again
+20:09:25 I video: re-phased the line grid by -12.80 us at line 19 of the field, after 5 lines without an hsync
+20:09:25 I radio: closed
+20:09:25 I fpvDESK closed
