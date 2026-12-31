@@ -116,5 +116,8 @@ jobs:
               unknown publisher: More info -> Run anyway. (**fpvDESK-windows-x64.zip**: the app alone, no installer;
               the adapter then needs the WinUSB driver from Zadig, as its README says.)
 
-            **Test version.** Please open an issue saying which computer you have and whether you got a picture,
-            with fpvdesk.log (Radio tab -> Open the log folder).
+            **HDZero is a beta.** It has been tested with made-up signals on a real PC, not yet with a real HDZero quad.
+            It needs a USB 3 port that keeps up at full speed; the app says so if yours doesn't.
+
+            Please open an issue saying which computer you have and whether you got a picture, with fpvdesk.log
+            (Radio tab -> Open the log folder).

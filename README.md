@@ -22,8 +22,8 @@ the air.
 ![fpvDESK showing a quad's live analog video](docs/fpvdesk-live-macbook.jpg)
 
 Made by [Beginner to FPV](https://b2fpv.com). Quick-start page on our site: **[b2fpv.com/pages/fpvdesk](https://b2fpv.com/pages/fpvdesk)**. The receiver inside, the bit that does the actual radio magic, is
-[fpvDROID](https://github.com/Auburn/fpvDROID) by Auburn, its analog half. On computers fpvDESK is **analog only**. The Android
-app also has fpvDROID's HDZero receiver, as a beta. Windows USB fixes come from
+[fpvDROID](https://github.com/Auburn/fpvDROID) by Auburn. The normal Mac and Windows downloads are **analog only**
+for now. HDZero is a beta: in the Android app, and in [a test version for computers](#hdzero-on-mac-and-windows-test-version). Windows USB fixes come from
 [Play RX](https://github.com/scerstt/PlayRX), which also inspired the picture clean-ups, recording, OBS feed, USB
 check and Windows installer. The picture controls, screenshots, signal alarm, auto-record and keep-awake follow
 [FPV_Snowcatcher](https://github.com/Astro-Pete/fpv-snowcatcher) by Astro-Pete. All GPL-2.0, like this.
@@ -68,6 +68,14 @@ Neither one is signed with a paid Apple or Microsoft certificate yet, hence the 
 It is fpvDROID with the B2FPV look and a few extras: the changes are in [`android/`](android), and GitHub builds it
 (**Actions** → **Android**).
 
+## HDZero on Mac and Windows: test version
+
+HDZero is back on computers, with the flight controller's OSD, as a **test version**:
+**[fpvDESK v0.7.0 test](https://github.com/beginnertofpv/b2fpv-fpvdesk/releases/tag/v0.7.0-test1)**. It has only seen
+generated signals so far, not a real HDZero quad, so if you fly HDZero please try it and
+[tell us how it goes](../../issues). The normal downloads above stay on the proven analog version until then.
+It needs a USB 3 port that keeps up at full speed, which is also why the browser version can't do HDZero.
+
 ## What you need
 
 - An **RTL8812BU** USB 3 Wi-Fi adapter, about $20. Ones that work: the TP-Link Archer T4U v3 (USB ID
@@ -76,8 +84,8 @@ It is fpvDROID with the B2FPV look and a few extras: the changes are in [`androi
   adapters **don't** work.
 - A **USB 3** port, straight into the computer if you can. USB 2 doesn't have the speed for video, and some hubs
   only do USB 2. On a Mac with only USB-C, a plain USB-C to USB-A adapter is fine.
-- Something to watch: a quad or any 5.8 GHz **analog** video transmitter. Digital systems (HDZero, DJI, Walksnail)
-  show up on the spectrum but can't be watched.
+- Something to watch: a quad or any 5.8 GHz **analog** video transmitter. HDZero needs the Android app or the
+  [test version](#hdzero-on-mac-and-windows-test-version). DJI and Walksnail show up on the spectrum but can't be watched.
 
 ## Windows: first time only
 
@@ -178,7 +186,7 @@ scripts/build-installer.sh      # -> dist/fpvDESK-windows-setup.exe (needs nsis;
 ```
 
 **Web**: `scripts/build-web.sh` (needs Emscripten 4.0.12 and `binutils-mipsel-linux-gnu`) builds fpvDROID's
-browser receiver and gives it the B2FPV look (`scripts/brand_web.py`, `web/b2fpv.css`) in `dist/web`. GitHub
+browser receiver, twice (the live page, and the newer engine on [a test page](https://beginnertofpv.github.io/b2fpv-fpvdesk/test/)), and gives it the B2FPV look (`scripts/brand_web.py`, `web/b2fpv.css`) in `dist/web`. GitHub
 builds it and puts it on GitHub Pages whenever the web parts change (**Actions** → **Web version**).
 
 GitHub builds both apps on every release: **Actions** → **Build fpvDESK** → **Run workflow**, with a version such as
@@ -188,19 +196,19 @@ GitHub builds both apps on every release: **Actions** → **Build fpvDESK** → 
 
 - `CMakeLists.txt` builds fpvDROID's `native/dsp`, `native/radio` and wifi-sdr/devourer from the `fpvDROID/`
   checkout (pinned in `build-mac.sh` and `scripts/build-windows.sh`), plus the window: `src/`, GLFW and Dear
-  ImGui over OpenGL.
-- `fw/` holds the adapter's on-chip programs, prebuilt from wifi-sdr's MIPS sources at that pin, so no MIPS
+  ImGui over OpenGL (on Windows also Direct3D 11).
+- The adapter's on-chip programs are prebuilt (fpvDROID's `patches/firmware`, the rest in `fw/`), so no MIPS
   toolchain is needed.
 - `cmake/libusb/` builds libusb from fpvDROID's copy, on Windows with Play RX's RAW_IO patch
   (`patches/libusb-0001-winusb-raw-io.patch`). GLFW is built from source too. The Mac app and the Windows `.exe`
   need nothing outside the operating system.
-- fpvDROID's `thread_placement.cpp` is Linux-first. The build makes a copy whose two Linux-only calls go to
-  `src/fpvdesk_port.h` (QoS classes on a Mac, thread priorities on Windows).
 - The chip's in-place stall fix (fpvDROID's `WSDR_WEDGE_US`, armed only on Android there) is on from the start
   here. On a MacBook Air it took the stream from a few blocks at a time to full rate.
 - The fonts (Bebas Neue, Barlow Condensed) are built into the program (`cmake/embed.cmake`).
-- Analog only: the build leaves out fpvDROID's HDZero decoder (`dsp/hdz`, `radio_hdz.cpp`, `hdz_watch.cpp`,
-  `hdz_scan.cpp`, `osd_draw.cpp`). `src/no_hdzero.cpp` stands in for the few pieces the radio links to.
+- HDZero is fpvDROID's decoder (`dsp/hdz`), with its OSD font (`assets/BTFL_000.bmp`); `src/osd_overlay.h` lays the
+  OSD over the picture and into recordings.
+- `tests/run-app.sh` runs the real app over made-up analog and HDZero signals. GitHub does that on a Windows PC and a
+  Mac for every branch named `test/...` (`.github/workflows/app-test.yml`).
 
 ## License
 
