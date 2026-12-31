@@ -38,7 +38,7 @@ jobs:
         if: always()
         with: { name: results-windows, path: out }
   mac:
-    runs-on: macos-latest
+    runs-on: macos-15-intel  # (the arm64 ones are often all taken; the app is built for both)
     steps:
       - uses: actions/checkout@v4
       - run: ./build-mac.sh --no-open
